@@ -176,11 +176,12 @@ TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
 <style>
 /* Water.css (dark) supplies the base look; these rules adapt the dashboard to it. */
-/* Two-column layout: 25% sidebar (focus details) + 75% table. Each column scrolls on its own so the page doesn't. */
+/* Layout: tabs across the top; below them the table (left, ~70%) and the selected row's detail panel (right, ~30%).
+   Each column scrolls on its own so the page doesn't. */
 body{max-width:none;margin:0;padding:.8rem 1.5rem 0;height:100vh;box-sizing:border-box;display:flex;flex-direction:column}
 header h1{margin:0 0 .2rem;font-size:1.5rem}header p{margin:0 0 .6rem}
-.layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,3fr);gap:1.5rem}
-.side{overflow-y:auto;padding:0 .4rem 1rem 0}
+.layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,7fr) minmax(320px,3fr);gap:1.5rem}
+.side{overflow-y:auto;padding:.6rem .4rem 1rem 0}
 .main{display:flex;flex-direction:column;min-height:0}
 .tablewrap{flex:1;min-height:0;overflow:auto;border:1px solid #2c3a4a;border-radius:10px;margin-bottom:.8rem}
 .tablewrap table{margin:0}
@@ -212,7 +213,7 @@ tr.focus .bar i{background:var(--highlight)}
 .side table th,.side table td{padding:.35rem .4rem;font-size:.85rem}
 .panel button{font-size:.8rem;padding:.3rem .8rem;margin:.8rem 0 0}
 #tableTitle{margin:.6rem 0;font-size:1.15rem}
-.tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:0}
+.tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 .2rem;padding-bottom:.6rem;border-bottom:1px solid #2c3a4a}
 .tabs button{padding:.35rem .8rem;margin:0;font-size:.85rem;border:1px solid #2c3a4a;background:var(--background)}
 .tabs button.on{background:var(--selection);border-color:var(--selection);color:#fff}
 #tableTitle button{font-size:.8rem;padding:.3rem .8rem;margin-left:.8rem;vertical-align:middle}
@@ -220,7 +221,12 @@ tr.focus .bar i{background:var(--highlight)}
 </style></head><body>
 <header><h1>Popular Vote tracker: likes race</h1>
 <p class="muted">__SUB__</p></header>
+<div class="tabs" id="tabs"></div>
 <div class="layout">
+<main class="main">
+<h2 id="tableTitle"></h2>
+<div class="tablewrap" id="tablewrap"><table id="all"></table></div>
+</main>
 <aside class="side">
 <label>Focus video: <select id="pick"></select></label>
 <div class="panel" id="summary"></div>
@@ -232,11 +238,6 @@ so actual standings may differ. Likes/day uses the change since the previous sna
 the average since the video went live. "Projected" assumes that pace holds until Dec 9.
 Benchmark: last year's top score of 66,000+ likes.</p>
 </aside>
-<main class="main">
-<div class="tabs" id="tabs"></div>
-<h2 id="tableTitle"></h2>
-<div class="tablewrap" id="tablewrap"><table id="all"></table></div>
-</main>
 </div>
 <script>
 __JS__
@@ -371,7 +372,8 @@ function tabs() {
 
 function bindRows(el) {
   el.querySelectorAll("tr[data-id]").forEach(tr => tr.onclick = e => {
-    if (e.target.tagName !== "A") { focus = tr.dataset.id; render(); } });
+    if (e.target.tagName !== "A") { focus = tr.dataset.id; render();
+      const s = document.querySelector?.(".side"); if (s) s.scrollTop = 0; } });  // show the new detail from the top
 }
 
 const COLS = [
