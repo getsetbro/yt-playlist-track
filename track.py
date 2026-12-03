@@ -198,16 +198,21 @@ table.mini{margin-top:1rem}
 tr.focus .bar i{background:var(--highlight)}
 .up{color:#4ade80}.down{color:#f87171}.muted{color:var(--text-muted)}
 .note{font-size:.85rem;color:var(--text-muted);max-width:60rem}
+.tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:2rem 0 -.6rem}
+.tabs button{padding:.35rem .8rem;margin:0;font-size:.85rem;border:1px solid #2c3a4a;background:var(--background)}
+.tabs button.on{background:var(--selection);border-color:var(--selection);color:#fff}
+#tableTitle button{font-size:.8rem;padding:.3rem .8rem;margin-left:.8rem;vertical-align:middle}
+.tag[data-region]{cursor:pointer}.tag[data-region]:hover{background:var(--selection);color:#fff}
 </style></head><body>
 <h1>Popular Vote tracker: likes race</h1>
 <p class="muted">__SUB__</p>
 <label>Focus video: <select id="pick"></select></label>
 <div class="panel" id="summary"></div>
 <div class="panel" id="regionPanel"></div>
-<h2>Regions at a glance</h2>
+<h2>Regions at a glance <span class="muted" style="font-size:.9rem">(click a region to open its table)</span></h2>
 <table id="regions"></table>
-<h2>Leaderboard <span class="muted" style="font-size:.9rem">(click a column to sort, a row to focus)</span>
- <label style="font-size:.9rem;font-weight:400;margin-left:1rem"><input type="checkbox" id="regionOnly"> focus video's region only</label></h2>
+<div class="tabs" id="tabs"></div>
+<h2 id="tableTitle"></h2>
 <table id="all"></table>
 <p class="note">Score = YouTube likes + likes/reactions on the Facebook post. <b>This only tracks YouTube likes</b>,
 so actual standings may differ. Likes/day uses the change since the previous snapshot when there is one, otherwise
@@ -221,11 +226,15 @@ __JS__
 JS = r"""
 const D = __DATA__;
 const V = D.videos, B = D.benchmark;
-let focus = D.focus, sortKey = "likes", regionOnly = false;
-// Focus video is kept in the URL hash (#v=VIDEO_ID) so a refresh or shared link keeps it.
-const hashFocus = () => { const id = new URLSearchParams(location.hash.slice(1)).get("v");
+let focus = D.focus, sortKey = "likes", view = null;  // view: null = full leaderboard, else a region name
+const REGIONS = [...new Set(D.videos.map(v => v.region))];
+// Focus video and table view are kept in the URL hash (#v=VIDEO_ID&r=REGION) so a refresh or shared link keeps them.
+const hashParams = () => new URLSearchParams(location.hash.slice(1));
+const hashFocus = () => { const id = hashParams().get("v");
   return D.videos.some(v => v.id === id) ? id : null; };
+const hashView = () => { const r = hashParams().get("r"); return REGIONS.includes(r) ? r : null; };
 focus = hashFocus() ?? focus;
+view = hashView();
 const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const n0 = x => x == null ? "—" : Math.round(x).toLocaleString();
 const pct = x => x == null ? "—" : (x * 100).toFixed(1) + "%";
@@ -308,7 +317,7 @@ function regions() {
   const stats = names.map(n => { const R = V.filter(v => v.region === n);
     return { n, R, lead: R[0], total: R.reduce((s, v) => s + (v.likes ?? 0), 0),
       pace: R.reduce((s, v) => s + (pace(v) ?? 0), 0) }; }).sort((a, b) => b.total - a.total);
-  const fr = V.find(v => v.id === focus).region;
+  const fr = view ?? V.find(v => v.id === focus).region;
   let h = `<tr><th>Region</th><th>Entries</th><th>Total likes</th><th>Likes/day</th><th>Leader</th><th>Leader likes</th><th>Lead over #2</th></tr>`;
   for (const s of stats) h += `<tr data-region="${esc(s.n)}"${s.n === fr ? ' class="focus"' : ""} style="cursor:pointer">` +
     `<td style="text-align:left">${esc(s.n)}</td><td>${s.R.length}</td><td>${n0(s.total)}</td><td>${n0(s.pace)}</td>` +
@@ -316,8 +325,31 @@ function regions() {
     `<td>${s.R.length > 1 ? n0(s.lead.reg_lead) : "—"}</td></tr>`;
   const t = document.getElementById("regions");
   t.innerHTML = h;
-  t.querySelectorAll("tr[data-region]").forEach(tr => tr.onclick = () => {
-    focus = V.find(v => v.region === tr.dataset.region).id; render(); });
+  t.querySelectorAll("tr[data-region]").forEach(tr => tr.onclick = () => showRegion(tr.dataset.region));
+}
+
+// Show a region's table in place of the leaderboard (null = back to the full leaderboard).
+// If the focus video is in another region, move focus to that region's leader so the panels match.
+function showRegion(r) {
+  view = r;
+  if (r && V.find(v => v.id === focus).region !== r) focus = V.find(v => v.region === r).id;
+  render();
+  if (r) document.getElementById("tabs").scrollIntoView?.({behavior: "smooth", block: "start"});
+}
+
+function tabs() {
+  const el = document.getElementById("tabs");
+  el.innerHTML = [[null, "Leaderboard"], ...REGIONS.map(r => [r, r])].map(([r, l]) =>
+    `<button data-r="${r == null ? "" : esc(r)}"${r === view ? ' class="on"' : ""}>${esc(l)}</button>`).join("");
+  el.querySelectorAll("button").forEach(b => b.onclick = () => showRegion(b.dataset.r || null));
+  const hint = `<span class="muted" style="font-size:.9rem">(click a column to sort, a row to focus)</span>`;
+  const title = document.getElementById("tableTitle");
+  title.innerHTML = view
+    ? `${esc(view)} <span class="muted" style="font-size:.9rem">${V.filter(v => v.region === view).length} entries</span> ${hint}` +
+      `<button id="backBtn">← Back to leaderboard</button>`
+    : `Leaderboard ${hint}`;
+  const back = document.getElementById("backBtn");
+  if (back) back.onclick = () => showRegion(null);
 }
 
 function bindRows(el) {
@@ -333,17 +365,18 @@ const COLS = [
 const val = (v, k) => k === "pace" ? pace(v) : k === "bench" ? v.likes / B : v[k];
 
 function table() {
-  const cols = COLS.filter(([k]) => k !== "likes_d" || D.hasRecent);
+  // In a region view the Region column is redundant; Region # becomes the main rank.
+  const cols = COLS.filter(([k]) => (k !== "likes_d" || D.hasRecent) && !(view && k === "region"));
   const max = Object.fromEntries(cols.map(([k]) => [k, Math.max(0, ...V.map(v => val(v, k) ?? 0))]));
   const asc = k => k === "rank" || k === "gap_up" || k === "reg_rank";
-  const rows = [...V].filter(v => !regionOnly || v.region === V.find(o => o.id === focus).region)
+  const rows = [...V].filter(v => !view || v.region === view)
     .sort((a, b) => sortKey === "region" ? a.region.localeCompare(b.region) || a.reg_rank - b.reg_rank
       : k_cmp(a, b, sortKey, asc(sortKey)));
   let h = `<tr>${cols.map(([k, l]) => `<th class="sort" data-k="${k}">${l}${k === sortKey ? (asc(k) ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
   for (const v of rows) {
     h += `<tr data-id="${v.id}"${v.id === focus ? ' class="focus"' : ""}>` + cols.map(([k, , bar]) => {
       if (k === "title") return `<td><a href="https://www.youtube.com/watch?v=${v.id}" target="_blank">${esc(v.title)}</a></td>`;
-      if (k === "region") return `<td style="text-align:left"><span class="tag">${esc(v.region)}</span></td>`;
+      if (k === "region") return `<td style="text-align:left"><span class="tag" data-region="${esc(v.region)}" title="Open ${esc(v.region)} table">${esc(v.region)}</span></td>`;
       const x = val(v, k);
       const txt = k === "likes_d" ? sgn(x) : k === "bench" || k === "lpv" ? pct(x) : k === "reg_rank" ? `${x} / ${v.reg_size}` : n0(x);
       const w = bar && x != null && max[k] ? Math.min(100, x / max[k] * 100) : 0;
@@ -354,6 +387,8 @@ function table() {
   t.innerHTML = h;
   t.querySelectorAll("th.sort").forEach(th => th.onclick = () => {
     if (th.dataset.k !== "title") { sortKey = th.dataset.k; table(); } });
+  t.querySelectorAll(".tag[data-region]").forEach(tag => tag.onclick = e => {
+    e.stopPropagation(); showRegion(tag.dataset.region); });
   bindRows(t);
 }
 function k_cmp(a, b, k, asc) {
@@ -362,14 +397,18 @@ function k_cmp(a, b, k, asc) {
   return asc ? x - y : y - x;
 }
 
-const ro = document.getElementById("regionOnly");
-ro.onchange = () => { regionOnly = ro.checked; table(); };
 function render() {
-  pick.value = focus; summary(); regions(); table();
-  const h = "#v=" + encodeURIComponent(focus);
+  // While a region table is open, follow the focus video if it moves to another region.
+  const fr = V.find(v => v.id === focus).region;
+  if (view && view !== fr) view = fr;
+  pick.value = focus; summary(); regions(); tabs(); table();
+  const h = "#v=" + encodeURIComponent(focus) + (view ? "&r=" + encodeURIComponent(view) : "");
   if (location.hash !== h) history.replaceState(null, "", h);
 }
-window.addEventListener("hashchange", () => { const id = hashFocus(); if (id && id !== focus) { focus = id; render(); } });
+window.addEventListener("hashchange", () => {
+  const id = hashFocus(), r = hashView();
+  if ((id && id !== focus) || r !== view) { focus = id ?? focus; view = r; render(); }
+});
 render();
 """
 TEMPLATE = TEMPLATE.replace("__JS__", JS)
