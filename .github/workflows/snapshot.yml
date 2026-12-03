@@ -35,14 +35,16 @@ jobs:
         if: steps.open.outputs.run == 'true'
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-        run: python3 track.py
+        run: |
+          pip install -q -U yt-dlp   # reads public TikTok stats (unofficial); failures don't stop the run
+          python3 track.py
 
       - name: Commit and push
         if: steps.open.outputs.run == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          git add snapshots index.html
+          git add snapshots index.html tiktok.html
           git diff --cached --quiet && { echo "No changes"; exit 0; }
           git commit -m "Snapshot $(date -u +%Y-%m-%dT%H:%MZ)"
           git pull --rebase --quiet

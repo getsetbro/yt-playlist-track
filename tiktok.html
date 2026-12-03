@@ -1,0 +1,53 @@
+<!doctype html><html><head><meta charset="utf-8">
+<title>Popular Vote Tracker: TikTok</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
+<style>
+body{max-width:none;margin:0;padding:.8rem 1.5rem 1rem}
+header h1{margin:0 0 .2rem;font-size:1.5rem}header p{margin:0 0 .6rem}
+.nav a{margin-right:1rem}.nav a.on{color:var(--text-bright);font-weight:700;text-decoration:none}
+.tablewrap{overflow:auto;border:1px solid #2c3a4a;border-radius:10px}
+.tablewrap table{margin:0}
+th,td{padding:.3rem .55rem;border-bottom:1px solid #2c3a4a;text-align:right;vertical-align:middle}
+th{color:var(--text-muted);font-size:.85rem;position:sticky;top:0;background:var(--background-alt)}
+th.sort{cursor:pointer;user-select:none}th.sort:hover{color:var(--text-bright)}
+th:nth-child(2),td:nth-child(2),th:nth-child(3),td:nth-child(3){text-align:left}
+td:nth-child(2){white-space:nowrap}
+tr:hover td{background:#26364a}
+.tag{display:inline-block;background:#26364a;border-radius:4px;padding:0 .35rem;font-size:.8rem;color:#9fc6ee}
+.up{color:#4ade80}.down{color:#f87171}.muted{color:var(--text-muted)}
+</style></head><body>
+<header><p class="nav"><a href="index.html">YouTube likes race</a><a href="tiktok.html" class="on">TikTok</a></p>
+<h1>Popular Vote tracker: TikTok</h1>
+<p class="muted">No TikTok data yet - install yt-dlp and run <code>python3 track.py</code>.</p></header>
+<div class="tablewrap"><table id="t"></table></div>
+<script>
+const D = null;
+const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const n0 = x => x == null ? "—" : Math.round(x).toLocaleString();
+const pct = x => x == null ? "—" : (x * 100).toFixed(1) + "%";
+const sgn = x => x == null ? "—" : `<span class="${x > 0 ? "up" : x < 0 ? "down" : "muted"}">${x > 0 ? "+" : ""}${Math.round(x).toLocaleString()}</span>`;
+const short = r => r.title.replace(new RegExp(",\\s*" + r.region.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&") + "\\s+Region$"), "");
+const COLS = [["rank", "#"], ["title", "Video"], ["region", "Region"], ["likes", "TikTok likes"], ["likes_d", "Pace"],
+  ["pace", "Likes/day"], ["lpv", "Likes/view"], ["views", "Views"], ["comments", "Comments"], ["shares", "Shares"],
+  ["yt_likes", "YouTube likes"], ["combined", "TikTok + YouTube"]];
+let sortKey = "likes";
+function table() {
+  const t = document.getElementById("t");
+  if (!D) { t.innerHTML = "<tr><td>No TikTok data yet.</td></tr>"; return; }
+  const cols = COLS.filter(([k]) => k !== "likes_d" || D.hasRecent);
+  const asc = sortKey === "rank";
+  const rows = [...D.rows].sort((a, b) => sortKey === "region" ? a.region.localeCompare(b.region) || a.rank - b.rank
+    : a[sortKey] == null ? 1 : b[sortKey] == null ? -1 : asc ? a[sortKey] - b[sortKey] : b[sortKey] - a[sortKey]);
+  let h = `<tr>${cols.map(([k, l]) => `<th class="sort" data-k="${k}">${l}${k === sortKey ? (asc ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
+  for (const r of rows) h += "<tr>" + cols.map(([k]) => {
+    if (k === "title") return `<td title="${esc(r.title)}"><a href="https://www.tiktok.com/@breakthroughprize/video/${r.id}" target="_blank">${esc(short(r))}</a></td>`;
+    if (k === "region") return `<td><span class="tag">${esc(r.region)}</span></td>`;
+    if (k === "yt_likes" && r.yt_id) return `<td><a href="index.html#v=${r.yt_id}">${n0(r.yt_likes)}</a></td>`;
+    return `<td>${k === "likes_d" ? sgn(r[k]) : k === "lpv" ? pct(r[k]) : n0(r[k])}</td>`;
+  }).join("") + "</tr>";
+  t.innerHTML = h;
+  t.querySelectorAll("th.sort").forEach(th => th.onclick = () => {
+    if (th.dataset.k !== "title") { sortKey = th.dataset.k; table(); } });
+}
+table();
+</script></body></html>

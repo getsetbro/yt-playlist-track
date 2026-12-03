@@ -7,6 +7,7 @@
    Each column scrolls on its own so the page doesn't. */
 body{max-width:none;margin:0;padding:.8rem 1.5rem 0;height:100vh;box-sizing:border-box;display:flex;flex-direction:column}
 header h1{margin:0 0 .2rem;font-size:1.5rem}header p{margin:0 0 .6rem}
+.nav{margin:0 0 .3rem!important;font-size:.9rem}.nav a{margin-right:1rem}.nav a.on{color:var(--text-bright);font-weight:700;text-decoration:none}
 .layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,var(--split,70%)) 1.2rem minmax(0,1fr)}
 /* Draggable divider between the table and the detail panel (see splitter() in JS). */
 .gutter{cursor:col-resize;position:relative;touch-action:none;outline:none}
@@ -47,7 +48,8 @@ tr[data-id]{cursor:pointer}tr.focus td,tr.focus:hover td{background:#3a3418;font
 .tabs button.on{background:var(--selection);border-color:var(--selection);color:#fff}
 .tag[data-region]{cursor:pointer}.tag[data-region]:hover{background:var(--selection);color:#fff}
 </style></head><body>
-<header><h1>Popular Vote tracker: likes race</h1>
+<header><p class="nav"><a href="index.html" class="on">YouTube likes race</a><a href="tiktok.html">TikTok</a></p>
+<h1>Popular Vote tracker: likes race</h1>
 <p class="muted"><a href="https://www.youtube.com/playlist?list=PLXH3Ganl_qaQ">2026 Popular Vote playlist</a> · snapshot 2026-12-03T22:15:00+00:00 · <b>6.1 days left</b> (ends Dec 9) · snapshots cover 3.8 h · excluded (no region in title): 2026 Breakthrough Junior Challenge Popular Vote</p></header>
 <div class="topbar"><div class="tabs" id="tabs"></div><div class="tabs winpick" id="winPick"></div></div>
 <div class="layout">

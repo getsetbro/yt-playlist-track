@@ -33,4 +33,13 @@ git add snapshots index.html && git commit -m "Snapshot" && git push
 - `python3 track.py --benchmark LIKES` changes the likes target behind "% of last year's top" and "vs last year's top"
   (default `BENCHMARK` in `track.py`, last year's top score). The number isn't shown on the page.
 
-Only YouTube likes are tracked. The official score also counts Facebook likes and reactions.
+Only YouTube likes are tracked on the main dashboard. The official score also counts Facebook, Instagram and TikTok.
+
+## TikTok page
+
+`tiktok.html` (linked at the top of the dashboard) lists the contest entries posted on
+[@breakthroughprize](https://www.tiktok.com/@breakthroughprize): TikTok likes, pace, views, comments, shares, and
+the same entry's YouTube likes plus a TikTok + YouTube total. Entries are matched by the "Name, Field, Country" part
+of the title. Each snapshot reads TikTok with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (`pip install yt-dlp`),
+checking the newest `TIKTOK_SCAN` posts. This is unofficial: if TikTok blocks it or yt-dlp isn't installed, the
+snapshot is saved without TikTok data and the page keeps showing the last good one.

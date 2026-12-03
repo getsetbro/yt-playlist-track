@@ -12,6 +12,8 @@ import html
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -25,6 +27,9 @@ ROOT = Path(__file__).resolve().parent
 SNAP_DIR = ROOT / "snapshots"
 DASHBOARD = ROOT / "index.html"  # served as the GitHub Pages home page
 METRICS = ("views", "likes", "comments")
+TIKTOK_URL = "https://www.tiktok.com/@breakthroughprize"
+TIKTOK_PAGE = ROOT / "tiktok.html"
+TIKTOK_SCAN = 100  # newest TikTok posts to check each run
 
 # 2026 Popular Vote: ranked on likes (YouTube likes + Facebook reactions).
 VOTE_START = datetime(2026, 11, 24, tzinfo=timezone.utc)
@@ -76,6 +81,48 @@ def fetch_playlist(playlist_id):
     return videos
 
 
+def ytdlp_cmd():
+    """Command that runs yt-dlp (CLI or Python module), or None if it isn't installed."""
+    if shutil.which("yt-dlp"):
+        return ["yt-dlp"]
+    try:
+        import yt_dlp  # noqa: F401
+        return [sys.executable, "-m", "yt_dlp"]
+    except ImportError:
+        return None
+
+
+def fetch_tiktok():
+    """Public stats of the account's posts since shortly before voting opened, via yt-dlp
+    (unofficial: TikTok has no public API for this). Returns {} if unavailable."""
+    cmd = ytdlp_cmd()
+    if not cmd:
+        print("TikTok skipped: yt-dlp not installed (pip install yt-dlp).")
+        return {}
+    since = int(VOTE_START.timestamp()) - 7 * 86400
+    try:
+        out = subprocess.run(cmd + ["--skip-download", "-j", "--ignore-errors", "--no-warnings",
+                                    "--playlist-end", str(TIKTOK_SCAN), "--match-filters", f"timestamp>={since}",
+                                    TIKTOK_URL], capture_output=True, text=True, timeout=900).stdout
+    except (subprocess.TimeoutExpired, OSError) as e:
+        print(f"TikTok skipped: {e}")
+        return {}
+    posts = {}
+    for line in out.splitlines():
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        posts[d["id"]] = {
+            "desc": d.get("description") or d.get("title") or "",
+            "posted": d.get("timestamp"),
+            "likes": d.get("like_count"), "views": d.get("view_count"),
+            "comments": d.get("comment_count"), "shares": d.get("repost_count"),
+        }
+    print(f"TikTok: {len(posts)} posts" if posts else "TikTok: no posts fetched (blocked or changed?)")
+    return posts
+
+
 def take_snapshot():
     if not os.environ.get("YOUTUBE_API_KEY"):
         sys.exit("Set YOUTUBE_API_KEY (YouTube Data API v3 key) first.")
@@ -83,6 +130,9 @@ def take_snapshot():
     videos = fetch_playlist(PLAYLIST_ID)
     snap = {"timestamp": now.isoformat(timespec="seconds"), "playlist_id": PLAYLIST_ID,
             "videos": videos}
+    tiktok = fetch_tiktok()
+    if tiktok:  # left out when TikTok couldn't be read, so pace calculations skip this snapshot
+        snap["tiktok"] = tiktok
     SNAP_DIR.mkdir(exist_ok=True)
     path = SNAP_DIR / f"{now.strftime('%Y%m%dT%H%M%SZ')}.json"
     path.write_text(json.dumps(snap, indent=2))
@@ -213,6 +263,61 @@ def build_dashboard(snaps, focus=None, benchmark=BENCHMARK):
         "__DATA__", json.dumps(data).replace("</", "<\\/"))
     DASHBOARD.write_text(page)
     print(f"Dashboard -> {DASHBOARD}")
+    build_tiktok(snaps)
+
+
+def entry_key(text):
+    """'Dora, Physics, Brazil, South/Central America Region: ...' -> 'dora, physics, brazil' (links platforms)."""
+    head = text.split(":")[0]
+    reg = parse_region(text)
+    if reg:
+        head = re.sub(r",\s*" + re.escape(reg) + r"\s+Region$", "", head)
+    return re.sub(r"\s+", " ", head).strip().lower()
+
+
+def build_tiktok(snaps):
+    """tiktok.html: contest entries on the Breakthrough TikTok account, with YouTube likes alongside."""
+    tsnaps = [s for s in snaps if s.get("tiktok")]
+    if not tsnaps:
+        TIKTOK_PAGE.write_text(TIKTOK_TEMPLATE.replace("__SUB__", "No TikTok data yet - install yt-dlp and run "
+                                                        "<code>python3 track.py</code>.").replace("__DATA__", "null"))
+        print(f"TikTok page (no data yet) -> {TIKTOK_PAGE}")
+        return
+    latest, now = tsnaps[-1], parse_ts(tsnaps[-1]["timestamp"])
+    prev = pick_baseline(tsnaps, DEFAULT_WINDOW_DAYS * 24)
+    gap = days_between(parse_ts(prev["timestamp"]), now) if prev else 0
+    yt = {entry_key(v["title"]): (vid, v) for vid, v in snaps[-1]["videos"].items() if parse_region(v["title"])}
+    rows = []
+    for tid, t in latest["tiktok"].items():
+        region = parse_region(t["desc"])
+        if not region:  # announcements, ceremony clips, etc.
+            continue
+        old = (prev["tiktok"].get(tid) or {}).get("likes") if prev else None
+        d = t["likes"] - old if gap > 0 and t["likes"] is not None and old is not None else None
+        start = max(VOTE_START.timestamp(), t["posted"] or 0)
+        elapsed = (now.timestamp() - start) / 86400
+        ytid, yv = yt.get(entry_key(t["desc"]), (None, {}))
+        rows.append({
+            "id": tid, "title": t["desc"].split(":")[0], "region": region,
+            "likes": t["likes"], "views": t["views"], "comments": t["comments"], "shares": t["shares"],
+            "likes_d": d, "pace": d / gap if d is not None else
+            (t["likes"] / elapsed if t["likes"] is not None and elapsed > 0 else None),
+            "lpv": t["likes"] / t["views"] if t["likes"] is not None and t["views"] else None,
+            "yt_id": ytid, "yt_likes": yv.get("likes"),
+            "combined": (t["likes"] or 0) + (yv.get("likes") or 0) if ytid else None,
+        })
+    rows.sort(key=lambda r: -(r["likes"] or 0))
+    for i, r in enumerate(rows):
+        r["rank"] = i + 1
+    entries = sum(1 for v in snaps[-1]["videos"].values() if parse_region(v["title"]))
+    sub = (f'<a href="{TIKTOK_URL}">@breakthroughprize on TikTok</a> · snapshot {latest["timestamp"]}'
+           f' · {len(rows)} of {entries} entries posted so far'
+           + (f" · pace over last {gap * 24:.1f} h" if gap > 0 else " · likes/day = average since posted")
+           + ' · read with yt-dlp (unofficial; may break if TikTok changes its site)')
+    data = {"rows": rows, "hasRecent": gap > 0}
+    TIKTOK_PAGE.write_text(TIKTOK_TEMPLATE.replace("__SUB__", sub).replace(
+        "__DATA__", json.dumps(data).replace("</", "<\\/")))
+    print(f"TikTok page -> {TIKTOK_PAGE}")
 
 
 
@@ -225,6 +330,7 @@ TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
    Each column scrolls on its own so the page doesn't. */
 body{max-width:none;margin:0;padding:.8rem 1.5rem 0;height:100vh;box-sizing:border-box;display:flex;flex-direction:column}
 header h1{margin:0 0 .2rem;font-size:1.5rem}header p{margin:0 0 .6rem}
+.nav{margin:0 0 .3rem!important;font-size:.9rem}.nav a{margin-right:1rem}.nav a.on{color:var(--text-bright);font-weight:700;text-decoration:none}
 .layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,var(--split,70%)) 1.2rem minmax(0,1fr)}
 /* Draggable divider between the table and the detail panel (see splitter() in JS). */
 .gutter{cursor:col-resize;position:relative;touch-action:none;outline:none}
@@ -265,7 +371,8 @@ tr[data-id]{cursor:pointer}tr.focus td,tr.focus:hover td{background:#3a3418;font
 .tabs button.on{background:var(--selection);border-color:var(--selection);color:#fff}
 .tag[data-region]{cursor:pointer}.tag[data-region]:hover{background:var(--selection);color:#fff}
 </style></head><body>
-<header><h1>Popular Vote tracker: likes race</h1>
+<header><p class="nav"><a href="index.html" class="on">YouTube likes race</a><a href="tiktok.html">TikTok</a></p>
+<h1>Popular Vote tracker: likes race</h1>
 <p class="muted">__SUB__</p></header>
 <div class="topbar"><div class="tabs" id="tabs"></div><div class="tabs winpick" id="winPick"></div></div>
 <div class="layout">
@@ -464,6 +571,62 @@ splitter();
 render();
 """
 TEMPLATE = TEMPLATE.replace("__JS__", JS)
+
+
+# TikTok page: one sortable table, styled like the main dashboard (Water.css dark).
+TIKTOK_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
+<title>Popular Vote Tracker: TikTok</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
+<style>
+body{max-width:none;margin:0;padding:.8rem 1.5rem 1rem}
+header h1{margin:0 0 .2rem;font-size:1.5rem}header p{margin:0 0 .6rem}
+.nav a{margin-right:1rem}.nav a.on{color:var(--text-bright);font-weight:700;text-decoration:none}
+.tablewrap{overflow:auto;border:1px solid #2c3a4a;border-radius:10px}
+.tablewrap table{margin:0}
+th,td{padding:.3rem .55rem;border-bottom:1px solid #2c3a4a;text-align:right;vertical-align:middle}
+th{color:var(--text-muted);font-size:.85rem;position:sticky;top:0;background:var(--background-alt)}
+th.sort{cursor:pointer;user-select:none}th.sort:hover{color:var(--text-bright)}
+th:nth-child(2),td:nth-child(2),th:nth-child(3),td:nth-child(3){text-align:left}
+td:nth-child(2){white-space:nowrap}
+tr:hover td{background:#26364a}
+.tag{display:inline-block;background:#26364a;border-radius:4px;padding:0 .35rem;font-size:.8rem;color:#9fc6ee}
+.up{color:#4ade80}.down{color:#f87171}.muted{color:var(--text-muted)}
+</style></head><body>
+<header><p class="nav"><a href="index.html">YouTube likes race</a><a href="tiktok.html" class="on">TikTok</a></p>
+<h1>Popular Vote tracker: TikTok</h1>
+<p class="muted">__SUB__</p></header>
+<div class="tablewrap"><table id="t"></table></div>
+<script>
+const D = __DATA__;
+const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const n0 = x => x == null ? "—" : Math.round(x).toLocaleString();
+const pct = x => x == null ? "—" : (x * 100).toFixed(1) + "%";
+const sgn = x => x == null ? "—" : `<span class="${x > 0 ? "up" : x < 0 ? "down" : "muted"}">${x > 0 ? "+" : ""}${Math.round(x).toLocaleString()}</span>`;
+const short = r => r.title.replace(new RegExp(",\\\\s*" + r.region.replace(/[.*+?^${}()|[\\]\\\\/]/g, "\\\\$&") + "\\\\s+Region$"), "");
+const COLS = [["rank", "#"], ["title", "Video"], ["region", "Region"], ["likes", "TikTok likes"], ["likes_d", "Pace"],
+  ["pace", "Likes/day"], ["lpv", "Likes/view"], ["views", "Views"], ["comments", "Comments"], ["shares", "Shares"],
+  ["yt_likes", "YouTube likes"], ["combined", "TikTok + YouTube"]];
+let sortKey = "likes";
+function table() {
+  const t = document.getElementById("t");
+  if (!D) { t.innerHTML = "<tr><td>No TikTok data yet.</td></tr>"; return; }
+  const cols = COLS.filter(([k]) => k !== "likes_d" || D.hasRecent);
+  const asc = sortKey === "rank";
+  const rows = [...D.rows].sort((a, b) => sortKey === "region" ? a.region.localeCompare(b.region) || a.rank - b.rank
+    : a[sortKey] == null ? 1 : b[sortKey] == null ? -1 : asc ? a[sortKey] - b[sortKey] : b[sortKey] - a[sortKey]);
+  let h = `<tr>${cols.map(([k, l]) => `<th class="sort" data-k="${k}">${l}${k === sortKey ? (asc ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
+  for (const r of rows) h += "<tr>" + cols.map(([k]) => {
+    if (k === "title") return `<td title="${esc(r.title)}"><a href="https://www.tiktok.com/@breakthroughprize/video/${r.id}" target="_blank">${esc(short(r))}</a></td>`;
+    if (k === "region") return `<td><span class="tag">${esc(r.region)}</span></td>`;
+    if (k === "yt_likes" && r.yt_id) return `<td><a href="index.html#v=${r.yt_id}">${n0(r.yt_likes)}</a></td>`;
+    return `<td>${k === "likes_d" ? sgn(r[k]) : k === "lpv" ? pct(r[k]) : n0(r[k])}</td>`;
+  }).join("") + "</tr>";
+  t.innerHTML = h;
+  t.querySelectorAll("th.sort").forEach(th => th.onclick = () => {
+    if (th.dataset.k !== "title") { sortKey = th.dataset.k; table(); } });
+}
+table();
+</script></body></html>"""
 
 
 if __name__ == "__main__":
