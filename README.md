@@ -11,12 +11,13 @@ rebuilds `index.html` and commits both, which redeploys Pages. It reads the API 
 `YOUTUBE_API_KEY`. To run it right away, use **Actions → Snapshot → Run workflow**. Each run uses about 2 of the
 10,000 daily API quota units.
 
-"Likes/day" compares against the newest snapshot at least 6 hours older (`PACE_WINDOW_HOURS` in `track.py`),
-so a single 30-minute blip doesn't swing the projections.
+"Likes/day" is the change over a **pace window** the viewer picks on the dashboard (1–5 days, top right;
+`PACE_WINDOWS_DAYS` / `DEFAULT_WINDOW_DAYS` in `track.py`), saved in the URL as `&w=N`. Until snapshots cover the
+whole window it uses all snapshots so far, so a single 30-minute blip doesn't swing the projections.
 
-**Momentum.** Once snapshots span 6 hours, the dashboard adds a *Trend* column and a *Range Dec 9* column.
-Trend compares recent likes/day with a longer pace: the last 24+ hours (`LONG_WINDOW_HOURS`), or the
-average since launch until a day of snapshots exists. ↑/↓ means more than ±15% (`TREND_BAND`), → is steady.
+**Momentum.** Once the window covers at least 6 hours (`MIN_SPAN_HOURS`), the dashboard adds a *Trend* column and a
+*Range Dec 9* column. Trend compares the window's likes/day with a window twice as long (e.g. 1 day vs 2 days), or with
+the average since launch until that much history exists. ↑/↓ means more than ±15% (`TREND_BAND`), → is steady.
 Range low = the slower of the two paces holds; high = the faster holds, or for a speeding-up video the
 acceleration repeats once more (capped at 2× recent pace, `MAX_ACCEL`). The main projection is unchanged.
 

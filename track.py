@@ -30,8 +30,10 @@ METRICS = ("views", "likes", "comments")
 VOTE_START = datetime(2026, 11, 24, tzinfo=timezone.utc)
 VOTE_END = datetime(2026, 12, 10, tzinfo=timezone.utc)  # end of Dec 9 (UTC assumed)
 BENCHMARK = 66_000  # last year's top score, in likes
-PACE_WINDOW_HOURS = 6  # "recent" likes/day compares against the newest snapshot at least this old
-LONG_WINDOW_HOURS = 24  # longer-term pace for momentum; falls back to the average since launch
+PACE_WINDOWS_DAYS = (1, 2, 3, 4, 5)  # pace windows the dashboard user can pick from
+DEFAULT_WINDOW_DAYS = 1
+MIN_SPAN_HOURS = 6  # trend/range stay hidden until the pace window covers at least this much data
+# Momentum compares the N-day pace with a 2N-day pace (falls back to the average since launch).
 TREND_BAND = 0.15  # recent/long pace within ±15% counts as steady
 MAX_ACCEL = 2.0  # high end of the range: momentum can at most double the recent pace
 
@@ -121,7 +123,7 @@ def rank_group(group, prefix, left):
         r[prefix + "proj_rank"] = 1 + sum(pj(o) > pj(r) for o in group)
 
 
-def pick_baseline(snaps, hours=PACE_WINDOW_HOURS, fallback=True):
+def pick_baseline(snaps, hours, fallback=True):
     """Snapshot to measure pace against: the newest one at least `hours` older than the latest
     (smooths out frequent scheduled runs), else the oldest one if `fallback`, else None."""
     if len(snaps) < 2:
@@ -153,13 +155,12 @@ def momentum(likes, recent, long, left):
     return ratio, likes + min(recent, long) * left, likes + hi_pace * left
 
 
-def build_dashboard(snaps, focus=None):
-    if not snaps:
-        sys.exit("No snapshots yet - run without --dashboard-only first.")
-    latest, prev = snaps[-1], pick_baseline(snaps)
-    long_base = pick_baseline(snaps, LONG_WINDOW_HOURS, fallback=False)
+def window_metrics(snaps, days, left):
+    """All per-video figures (pace, Δ, projection, trend, range, ranks) for an N-day pace window."""
+    latest = snaps[-1]
     now = parse_ts(latest["timestamp"])
-    left = days_between(now, VOTE_END)
+    prev = pick_baseline(snaps, days * 24)  # newest snapshot ≥ N days old, else the oldest one
+    long_base = pick_baseline(snaps, days * 48, fallback=False)  # 2N days for momentum
     gap_days = days_between(parse_ts(prev["timestamp"]), now) if prev else 0
     pv = prev["videos"] if prev else {}
 
@@ -173,10 +174,10 @@ def build_dashboard(snaps, focus=None):
                   if gap_days > 0 and likes is not None and p.get("likes") is not None else None)
         pace = recent if recent is not None else avg_pace
         long_pace = pace_since({**v, "_id": vid}, long_base, now)
-        if long_pace is None:  # under 24 h of snapshots: compare against the average since launch
+        if long_pace is None:  # not 2N days of snapshots yet: compare against the average since launch
             long_pace = avg_pace
         trend, low, high = (momentum(likes, recent, long_pace, left)
-                            if gap_days * 24 >= PACE_WINDOW_HOURS else (None, None, None))
+                            if gap_days * 24 >= MIN_SPAN_HOURS else (None, None, None))
         region = parse_region(v["title"])
         if region is None:  # e.g. the playlist intro video - not a contest entry
             skipped.append(v["title"])
@@ -195,23 +196,34 @@ def build_dashboard(snaps, focus=None):
     rank_group(videos, "", left)
     for reg in {r["region"] for r in videos}:
         rank_group([r for r in videos if r["region"] == reg], "reg_", left)
+    long_h = days_between(parse_ts(long_base["timestamp"]), now) * 24 if long_base else None
+    return {"videos": videos, "hasRecent": gap_days > 0, "gapHours": round(gap_days * 24, 1),
+            "longLabel": f"last {long_h:.0f} h" if long_h else "avg since launch",
+            "hasTrend": any(r["trend"] is not None for r in videos)}, skipped
+
+
+def build_dashboard(snaps, focus=None):
+    if not snaps:
+        sys.exit("No snapshots yet - run without --dashboard-only first.")
+    latest = snaps[-1]
+    now = parse_ts(latest["timestamp"])
+    left = days_between(now, VOTE_END)
+    windows, skipped = {}, []
+    for d in PACE_WINDOWS_DAYS:
+        windows[str(d)], skipped = window_metrics(snaps, d, left)
+    videos = windows[str(DEFAULT_WINDOW_DAYS)]["videos"]
 
     if focus and not any(r["id"] == focus for r in videos):
         print(f"Warning: --focus {focus} not an entry in the playlist; defaulting to likes leader.")
         focus = None
-    long_h = days_between(parse_ts(long_base["timestamp"]), now) * 24 if long_base else None
-    data = {"videos": videos, "focus": focus or videos[0]["id"], "benchmark": BENCHMARK,
-            "daysLeft": left, "hasRecent": gap_days > 0,
-            "gapHours": round(gap_days * 24, 1),
-            "longLabel": f"last {long_h:.0f} h" if long_h else "avg since launch",
-            "trendBand": TREND_BAND, "paceWindow": PACE_WINDOW_HOURS,
-            "hasTrend": any(r["trend"] is not None for r in videos)}
+    data = {"windows": windows, "defaultWindow": str(DEFAULT_WINDOW_DAYS),
+            "focus": focus or videos[0]["id"], "benchmark": BENCHMARK,
+            "daysLeft": left, "trendBand": TREND_BAND, "minSpan": MIN_SPAN_HOURS}
+    span_h = days_between(parse_ts(snaps[0]["timestamp"]), now) * 24
     sub = (f'<a href="https://www.youtube.com/playlist?list={PLAYLIST_ID}">2026 Popular Vote playlist</a>'
            f' · snapshot {latest["timestamp"]} · <b>{left:.1f} days left</b> (ends Dec 9)'
-           + (f" · recent pace from last {gap_days * 24:.1f} h" if prev else
+           + (f" · snapshots cover {span_h:.1f} h" if len(snaps) > 1 else
               " · run again later to get recent likes/day")
-           + (f" · trend vs {data['longLabel']}" if data["hasTrend"] else
-              f" · trend/range appear once snapshots span {PACE_WINDOW_HOURS} h" if prev else "")
            + (f' · excluded (no region in title): {html.escape("; ".join(skipped))}' if skipped else ""))
     page = TEMPLATE.replace("__SUB__", sub).replace(
         "__DATA__", json.dumps(data).replace("</", "<\\/"))
@@ -264,14 +276,16 @@ tr.focus .bar i{background:var(--highlight)}
 .note{font-size:.85rem;color:var(--text-muted);max-width:60rem}
 .panel button{font-size:.8rem;padding:.3rem .8rem;margin:.8rem 0 0}
 #tableTitle{margin:.6rem 0;font-size:1.15rem}
-.tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 .2rem;padding-bottom:.6rem;border-bottom:1px solid #2c3a4a}
+.tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:0}
+.topbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.6rem;margin:0 0 .2rem;padding-bottom:.6rem;border-bottom:1px solid #2c3a4a}
+.winpick{align-items:center}.winpick span{font-size:.8rem;margin-right:.2rem}.winpick button{padding:.35rem .6rem}
 .tabs button{padding:.35rem .8rem;margin:0;font-size:.85rem;border:1px solid #2c3a4a;background:var(--background)}
 .tabs button.on{background:var(--selection);border-color:var(--selection);color:#fff}
 .tag[data-region]{cursor:pointer}.tag[data-region]:hover{background:var(--selection);color:#fff}
 </style></head><body>
 <header><h1>Popular Vote tracker: likes race</h1>
 <p class="muted">__SUB__</p></header>
-<div class="tabs" id="tabs"></div>
+<div class="topbar"><div class="tabs" id="tabs"></div><div class="tabs winpick" id="winPick"></div></div>
 <div class="layout">
 <main class="main">
 <h2 id="tableTitle"></h2>
@@ -283,8 +297,9 @@ tr.focus .bar i{background:var(--highlight)}
 <div class="panel" id="summary"></div>
 <div class="panel" id="regionPanel"></div>
 <p class="note">Score = YouTube likes + likes/reactions on the Facebook post. <b>This only tracks YouTube likes</b>,
-so actual standings may differ. Likes/day uses the change since the previous snapshot when there is one, otherwise
-the average since the video went live. "Projected" assumes that pace holds until Dec 9.
+so actual standings may differ. Likes/day is the change over the chosen pace window (1–5 days, top right); until
+snapshots cover that long it uses all snapshots so far, or the average since the video went live if there's only one.
+"Projected" assumes that pace holds until Dec 9. Trend compares it with a window twice as long.
 Benchmark: last year's top score of 66,000+ likes.</p>
 </aside>
 </div>
@@ -295,7 +310,14 @@ __JS__
 
 JS = r"""
 const D = __DATA__;
-const V = D.videos, B = D.benchmark;
+const B = D.benchmark, WINDOWS = Object.keys(D.windows);
+// Pace window (days): every per-video figure is precomputed per window; useWindow() swaps the active set into V / D.
+let V, win;
+const useWindow = w => { win = D.windows[w] ? w : D.defaultWindow; const s = D.windows[win];
+  V = s.videos; Object.assign(D, {hasRecent: s.hasRecent, gapHours: s.gapHours, longLabel: s.longLabel,
+    hasTrend: s.hasTrend, paceWindow: D.minSpan}); };
+useWindow(new URLSearchParams(location.hash.slice(1)).get("w") ?? D.defaultWindow);
+D.videos = V;
 let focus = D.focus, sortKey = "likes", view = null;  // view: null = full leaderboard, else a region name
 const REGIONS = [...new Set(D.videos.map(v => v.region))].sort((a, b) => a.localeCompare(b));  // tabs: A→Z after "Leaderboard"
 // Focus video and table view are kept in the URL hash (#v=VIDEO_ID&r=REGION) so a refresh or shared link keeps them.
@@ -346,7 +368,7 @@ function summary() {
     `<h2><a href="https://www.youtube.com/watch?v=${f.id}" target="_blank">${esc(f.title)}</a></h2><div class="grid">` +
     tile("Likes rank", `#${f.rank} of ${V.length}`, `${n0(f.likes)} likes · median ${n0(median("likes"))}`) +
     tile("Likes/day", n0(p), `pace rank #${paceRank} · ` +
-      (D.hasRecent ? `last ${D.gapHours} h` : "avg since launch") +
+      (D.hasRecent ? `last ${D.gapHours} h` + (D.gapHours < win * 24 - 0.5 ? ` (of ${win}-day window)` : "") : "avg since launch") +
       (f.likes_d != null ? ` (${sgn(f.likes_d)})` : "")) +
     tile("Projected Dec 9", n0(f.projected), `projected rank #${pr} · ${D.daysLeft.toFixed(1)} days left` +
       (f.proj_low != null ? `<br>range ${range(f)}` : "")) +
@@ -406,6 +428,16 @@ function tabs() {
   document.getElementById("tableTitle").innerHTML = view
     ? `${esc(view)} <span class="muted" style="font-size:.9rem">${V.filter(v => v.region === view).length} entries</span>`
     : "Leaderboard";
+  winPick();
+}
+
+// Pace-window picker: likes/day, Δ, projections, trend and ranges all use the chosen N-day window.
+function winPick() {
+  const el = document.getElementById("winPick");
+  if (!el) return;
+  el.innerHTML = `<span class="muted">Pace window</span>` + WINDOWS.map(w =>
+    `<button data-w="${w}"${w === win ? ' class="on"' : ""} title="Likes/day over the last ${w} day${w === "1" ? "" : "s"}">${w}d</button>`).join("");
+  el.querySelectorAll("button").forEach(b => b.onclick = () => { if (b.dataset.w !== win) { useWindow(b.dataset.w); render(); } });
 }
 
 function bindRows(el) {
@@ -461,12 +493,13 @@ function render() {
   const fr = V.find(v => v.id === focus).region;
   if (view && view !== fr) view = fr;
   summary(); tabs(); table();
-  const h = "#v=" + encodeURIComponent(focus) + (view ? "&r=" + encodeURIComponent(view) : "");
+  const h = "#v=" + encodeURIComponent(focus) + (view ? "&r=" + encodeURIComponent(view) : "") +
+    (win !== D.defaultWindow ? "&w=" + win : "");
   if (location.hash !== h) history.replaceState(null, "", h);
 }
 window.addEventListener("hashchange", () => {
-  const id = hashFocus(), r = hashView();
-  if ((id && id !== focus) || r !== view) { focus = id ?? focus; view = r; render(); }
+  const id = hashFocus(), r = hashView(), w = hashParams().get("w") ?? D.defaultWindow;
+  if ((id && id !== focus) || r !== view || w !== win) { useWindow(w); focus = id ?? focus; view = r; render(); }
 });
 // Draggable divider: sets --split (left column width, % of the layout), remembered in localStorage.
 function splitter() {
