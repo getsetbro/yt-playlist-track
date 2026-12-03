@@ -34,8 +34,3 @@ git add snapshots index.html && git commit -m "Snapshot" && git push
   (default `BENCHMARK` in `track.py`, last year's top score of 66,000). All labels are derived from this value.
 
 Only YouTube likes are tracked. The official score also counts Facebook likes and reactions.
-
-**Dislikes** are estimates from [Return YouTube Dislike](https://returnyoutubedislike.com) (YouTube's API has hidden
-real dislike counts since Dec 2021). They're fetched with each snapshot (one request per video, well under RYD's
-100/minute limit), shown as *Dislikes (est.)*, and don't affect the score. Snapshots taken before this was added
-have no dislikes, and a failed lookup just leaves that video's dislikes blank.

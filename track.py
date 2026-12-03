@@ -76,34 +76,11 @@ def fetch_playlist(playlist_id):
     return videos
 
 
-RYD_API = "https://returnyoutubedislikeapi.com/votes"  # Return YouTube Dislike (estimates; attribution required)
-
-
-def fetch_dislikes(videos):
-    """Add estimated dislike counts from Return YouTube Dislike. YouTube's API stopped exposing
-    dislikes in Dec 2021, so these are RYD's extrapolated estimates. Failures leave dislikes as None
-    (the snapshot is still saved)."""
-    failed = 0
-    for vid, v in videos.items():
-        v["dislikes"] = None
-        req = urllib.request.Request(f"{RYD_API}?videoId={urllib.parse.quote(vid)}",
-                                     headers={"User-Agent": "yt-playlist-track"})
-        try:
-            with urllib.request.urlopen(req, timeout=15) as r:
-                d = json.load(r).get("dislikes")
-            v["dislikes"] = int(d) if d is not None else None
-        except (urllib.error.URLError, ValueError, TimeoutError, OSError):
-            failed += 1
-    if failed:
-        print(f"Warning: no dislike estimate for {failed} of {len(videos)} videos (Return YouTube Dislike).")
-
-
 def take_snapshot():
     if not os.environ.get("YOUTUBE_API_KEY"):
         sys.exit("Set YOUTUBE_API_KEY (YouTube Data API v3 key) first.")
     now = datetime.now(timezone.utc)
     videos = fetch_playlist(PLAYLIST_ID)
-    fetch_dislikes(videos)
     snap = {"timestamp": now.isoformat(timespec="seconds"), "playlist_id": PLAYLIST_ID,
             "videos": videos}
     SNAP_DIR.mkdir(exist_ok=True)
@@ -197,10 +174,6 @@ def window_metrics(snaps, days):
             "avg_pace": avg_pace, "recent_pace": recent, "long_pace": long_pace,
             "trend": trend,
             "lpv": likes / v["views"] if likes is not None and v["views"] else None,
-            # Estimated by Return YouTube Dislike; older snapshots have no "dislikes" key -> None.
-            "dislikes": v.get("dislikes"),
-            "dlr": (v["dislikes"] / (likes + v["dislikes"])
-                    if v.get("dislikes") is not None and likes is not None and likes + v["dislikes"] > 0 else None),
         })
 
     videos.sort(key=lambda r: -(r["likes"] or 0))
@@ -308,9 +281,7 @@ tr[data-id]{cursor:pointer}tr.focus td,tr.focus:hover td{background:#3a3418;font
 so actual standings may differ. Likes/day is the change over the chosen pace window (1–5 days, top right); until
 snapshots cover that long it uses all snapshots so far, or the average since the video went live if there's only one.
 Trend compares it with a window twice as long.
-Benchmark: last year's top score of __BENCH__+ likes. Dislikes are <b>estimates</b> from
-<a href="https://returnyoutubedislike.com" target="_blank">Return YouTube Dislike</a> (YouTube hides real dislike
-counts); they don't affect the score.</p>
+Benchmark: last year's top score of __BENCH__+ likes.</p>
 </aside>
 </div>
 <script>
@@ -376,8 +347,6 @@ function summary() {
     lead +
     tile(`vs last year's top (${BL})`, pct(f.likes / B), `${D.daysLeft.toFixed(1)} days left`) +
     tile("Likes per view", pct(f.lpv), `median ${pct(median("lpv"))} · ${n0(f.views)} views`) +
-    tile("Dislikes (est.)", n0(f.dislikes), f.dislikes == null ? "no estimate yet"
-      : `${pct(f.dlr)} of likes + dislikes · median ${n0(median("dislikes"))}`) +
     `</div>`;
   regionPanel(f);
 }
@@ -445,7 +414,7 @@ function bindRows(el) {
 const COLS = [
   ["rank", "#"], ["title", "Video"], ["region", "Region"], ["reg_rank", "Region #"], ["likes", "Likes"], ["likes_d", "Pace"],
   ["pace", "Likes/day"], ["trend", "Trend"],
-  ["bench", `% of ${BL}`], ["lpv", "Likes/view"], ["dislikes", "Dislikes (est.)"], ["views", "Views"],
+  ["bench", `% of ${BL}`], ["lpv", "Likes/view"], ["views", "Views"],
 ];
 const val = (v, k) => k === "pace" ? pace(v) : k === "bench" ? v.likes / B : v[k];
 
