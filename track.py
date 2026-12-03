@@ -176,48 +176,68 @@ TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
 <style>
 /* Water.css (dark) supplies the base look; these rules adapt the dashboard to it. */
-body{max-width:1280px}
-select{max-width:100%;margin-top:.3rem}
-.panel{background:var(--background-alt);border:1px solid #2c3a4a;border-radius:10px;padding:1rem 1.2rem;margin:1rem 0 2rem}
-.panel h2{margin:.2rem 0 .8rem;font-size:1.15rem}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:.8rem 1.5rem}
-.k{font-size:.75rem;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
-.v{font-size:1.35rem;font-weight:700;color:var(--text-bright)}
+/* Two-column layout: 25% sidebar (focus details) + 75% table. Each column scrolls on its own so the page doesn't. */
+body{max-width:none;margin:0;padding:.8rem 1.5rem 0;height:100vh;box-sizing:border-box;display:flex;flex-direction:column}
+header h1{margin:0 0 .2rem;font-size:1.5rem}header p{margin:0 0 .6rem}
+.layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,3fr);gap:1.5rem}
+.side{overflow-y:auto;padding:0 .4rem 1rem 0}
+.main{display:flex;flex-direction:column;min-height:0}
+.tablewrap{flex:1;min-height:0;overflow:auto;border:1px solid #2c3a4a;border-radius:10px;margin-bottom:.8rem}
+.tablewrap table{margin:0}
+.tablewrap th{position:sticky;top:0;z-index:1;background:var(--background-alt)}
+@media (max-width:900px){body{height:auto}.layout{display:block}.side,.tablewrap{overflow:visible}}
+select{width:100%;max-width:100%;margin-top:.3rem}
+.panel{background:var(--background-alt);border:1px solid #2c3a4a;border-radius:10px;padding:.8rem 1rem;margin:.8rem 0}
+.panel h2{margin:.1rem 0 .7rem;font-size:1rem;line-height:1.3}
+.side h2{font-size:1rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.7rem 1rem}
+.k{font-size:.7rem;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
+.v{font-size:1.15rem;font-weight:700;color:var(--text-bright)}
 .s{font-size:.85rem;color:var(--text-muted)}
 table{table-layout:auto}
-th,td{padding:.45rem .6rem;border-bottom:1px solid #2c3a4a;text-align:right;vertical-align:middle}
+th,td{padding:.3rem .55rem;border-bottom:1px solid #2c3a4a;text-align:right;vertical-align:middle}
+td:nth-child(2){white-space:nowrap}
+th[data-k="region"]{text-align:left}
 th{color:var(--text-muted);font-size:.85rem}
 th:nth-child(2),td:nth-child(2){text-align:left}
 th.sort{cursor:pointer;user-select:none}th.sort:hover{color:var(--text-bright)}
 tr[data-id]:hover td{background:#26364a}
 tr[data-id]{cursor:pointer}tr.focus td,tr.focus:hover td{background:#3a3418;font-weight:600;color:var(--text-bright)}
-table.mini{margin-top:1rem}
 .tag{display:inline-block;background:#26364a;border-radius:4px;padding:0 .35rem;font-size:.8rem;color:#9fc6ee}
 .bar{height:6px;background:#2c3a4a;border-radius:3px;margin-top:3px}
 .bar i{display:block;height:100%;background:var(--links);border-radius:3px}
 tr.focus .bar i{background:var(--highlight)}
 .up{color:#4ade80}.down{color:#f87171}.muted{color:var(--text-muted)}
 .note{font-size:.85rem;color:var(--text-muted);max-width:60rem}
-.tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:2rem 0 -.6rem}
+.side table th,.side table td{padding:.35rem .4rem;font-size:.85rem}
+.panel button{font-size:.8rem;padding:.3rem .8rem;margin:.8rem 0 0}
+#tableTitle{margin:.6rem 0;font-size:1.15rem}
+.tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:0}
 .tabs button{padding:.35rem .8rem;margin:0;font-size:.85rem;border:1px solid #2c3a4a;background:var(--background)}
 .tabs button.on{background:var(--selection);border-color:var(--selection);color:#fff}
 #tableTitle button{font-size:.8rem;padding:.3rem .8rem;margin-left:.8rem;vertical-align:middle}
 .tag[data-region]{cursor:pointer}.tag[data-region]:hover{background:var(--selection);color:#fff}
 </style></head><body>
-<h1>Popular Vote tracker: likes race</h1>
-<p class="muted">__SUB__</p>
+<header><h1>Popular Vote tracker: likes race</h1>
+<p class="muted">__SUB__</p></header>
+<div class="layout">
+<aside class="side">
 <label>Focus video: <select id="pick"></select></label>
 <div class="panel" id="summary"></div>
 <div class="panel" id="regionPanel"></div>
-<h2>Regions at a glance <span class="muted" style="font-size:.9rem">(click a region to open its table)</span></h2>
+<h2>Regions at a glance <span class="muted" style="font-size:.8rem">(click to open)</span></h2>
 <table id="regions"></table>
-<div class="tabs" id="tabs"></div>
-<h2 id="tableTitle"></h2>
-<table id="all"></table>
 <p class="note">Score = YouTube likes + likes/reactions on the Facebook post. <b>This only tracks YouTube likes</b>,
 so actual standings may differ. Likes/day uses the change since the previous snapshot when there is one, otherwise
 the average since the video went live. "Projected" assumes that pace holds until Dec 9.
 Benchmark: last year's top score of 66,000+ likes.</p>
+</aside>
+<main class="main">
+<div class="tabs" id="tabs"></div>
+<h2 id="tableTitle"></h2>
+<div class="tablewrap" id="tablewrap"><table id="all"></table></div>
+</main>
+</div>
 <script>
 __JS__
 </script></body></html>"""
@@ -240,6 +260,8 @@ const n0 = x => x == null ? "—" : Math.round(x).toLocaleString();
 const pct = x => x == null ? "—" : (x * 100).toFixed(1) + "%";
 const sgn = x => x == null ? "—" : `<span class="${x > 0 ? "up" : x < 0 ? "down" : "muted"}">${x > 0 ? "+" : ""}${Math.round(x).toLocaleString()}</span>`;
 const pace = v => v.recent_pace ?? v.avg_pace;
+// "Name, Field, Country, X Region: 2026 ..." -> "Name, Field, Country" (region has its own column/tab).
+const short = v => v.title.split(":")[0].replace(new RegExp(",\\s*" + v.region.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&") + "\\s+Region$"), "");
 const rankBy = (k, v) => v[k] == null ? null : 1 + V.filter(o => o[k] != null && o[k] > v[k]).length;
 const median = k => { const a = V.map(v => v[k]).filter(x => x != null).sort((x, y) => x - y);
   return !a.length ? null : a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2; };
@@ -299,17 +321,12 @@ function regionPanel(f) {
     chase +
     tile("Share of region likes", pct((f.likes ?? 0) / (R.reduce((s, v) => s + (v.likes ?? 0), 0) || 1)),
       `region median ${n0(med)} likes`) + `</div>`;
-  h += `<table class="mini"><tr><th>#</th><th>Video</th><th>Likes</th>${D.hasRecent ? "<th>Δ likes</th>" : ""}` +
-    `<th>Likes/day</th><th>Projected Dec 9</th><th>Gap to next</th><th>Overall</th></tr>`;
-  const max = Math.max(1, ...R.map(v => v.likes ?? 0));
-  for (const v of R) h += `<tr data-id="${v.id}"${v.id === f.id ? ' class="focus"' : ""}><td>${v.reg_rank}</td>` +
-    `<td><a href="https://www.youtube.com/watch?v=${v.id}" target="_blank">${esc(v.title)}</a></td>` +
-    `<td>${n0(v.likes)}<div class="bar"><i style="width:${(v.likes ?? 0) / max * 100}%"></i></div></td>` +
-    (D.hasRecent ? `<td>${sgn(v.likes_d)}</td>` : "") +
-    `<td>${n0(pace(v))}</td><td>${n0(v.projected)}</td><td>${n0(v.reg_gap_up)}</td><td>#${v.rank}</td></tr>`;
+  // The full region table lives in the main (75%) column; offer a shortcut instead of a cramped copy here.
+  if (view !== f.region) h += `<button id="openRegion">Open ${esc(f.region)} table →</button>`;
   const el = document.getElementById("regionPanel");
-  el.innerHTML = h + "</table>";
-  bindRows(el);
+  el.innerHTML = h;
+  const ob = document.getElementById("openRegion");
+  if (ob) ob.onclick = () => showRegion(f.region);
 }
 
 function regions() {
@@ -334,7 +351,7 @@ function showRegion(r) {
   view = r;
   if (r && V.find(v => v.id === focus).region !== r) focus = V.find(v => v.region === r).id;
   render();
-  if (r) document.getElementById("tabs").scrollIntoView?.({behavior: "smooth", block: "start"});
+  const w = document.getElementById("tablewrap"); if (w) w.scrollTop = 0;  // table scrolls on its own; start at top
 }
 
 function tabs() {
@@ -375,7 +392,7 @@ function table() {
   let h = `<tr>${cols.map(([k, l]) => `<th class="sort" data-k="${k}">${l}${k === sortKey ? (asc(k) ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
   for (const v of rows) {
     h += `<tr data-id="${v.id}"${v.id === focus ? ' class="focus"' : ""}>` + cols.map(([k, , bar]) => {
-      if (k === "title") return `<td><a href="https://www.youtube.com/watch?v=${v.id}" target="_blank">${esc(v.title)}</a></td>`;
+      if (k === "title") return `<td><a href="https://www.youtube.com/watch?v=${v.id}" target="_blank" title="${esc(v.title)}">${esc(short(v))}</a></td>`;
       if (k === "region") return `<td style="text-align:left"><span class="tag" data-region="${esc(v.region)}" title="Open ${esc(v.region)} table">${esc(v.region)}</span></td>`;
       const x = val(v, k);
       const txt = k === "likes_d" ? sgn(x) : k === "bench" || k === "lpv" ? pct(x) : k === "reg_rank" ? `${x} / ${v.reg_size}` : n0(x);
