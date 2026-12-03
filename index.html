@@ -35,9 +35,6 @@ th.sort{cursor:pointer;user-select:none}th.sort:hover{color:var(--text-bright)}
 tr[data-id]:hover td{background:#26364a}
 tr[data-id]{cursor:pointer}tr.focus td,tr.focus:hover td{background:#3a3418;font-weight:600;color:var(--text-bright)}
 .tag{display:inline-block;background:#26364a;border-radius:4px;padding:0 .35rem;font-size:.8rem;color:#9fc6ee}
-.bar{height:6px;background:#2c3a4a;border-radius:3px;margin-top:3px}
-.bar i{display:block;height:100%;background:var(--links);border-radius:3px}
-tr.focus .bar i{background:var(--highlight)}
 .up{color:#4ade80}.down{color:#f87171}.muted{color:var(--text-muted)}
 .note{font-size:.85rem;color:var(--text-muted);max-width:60rem}
 .panel button{font-size:.8rem;padding:.3rem .8rem;margin:.8rem 0 0}
@@ -209,31 +206,29 @@ function bindRows(el) {
 }
 
 const COLS = [
-  ["rank", "#"], ["title", "Video"], ["region", "Region"], ["reg_rank", "Region #"], ["likes", "Likes", 1], ["likes_d", "Δ likes"],
-  ["pace", "Likes/day", 1], ["trend", "Trend"], ["projected", "Projected Dec 9", 1], ["proj_low", "Range Dec 9"],
-  ["gap_up", "Gap to next"], ["bench", "% of 66k", 1], ["lpv", "Likes/view"], ["views", "Views"],
+  ["rank", "#"], ["title", "Video"], ["region", "Region"], ["reg_rank", "Region #"], ["likes", "Likes"], ["likes_d", "Δ likes"],
+  ["pace", "Likes/day"], ["trend", "Trend"], ["projected", "Projected Dec 9"], ["proj_low", "Range Dec 9"],
+  ["gap_up", "Gap to next"], ["bench", "% of 66k"], ["lpv", "Likes/view"], ["views", "Views"],
 ];
 const val = (v, k) => k === "pace" ? pace(v) : k === "bench" ? v.likes / B : v[k];
 
 function table() {
   // In a region view the Region column is redundant; Region # becomes the main rank.
   const cols = COLS.filter(([k]) => (k !== "likes_d" || D.hasRecent) && (!["trend", "proj_low"].includes(k) || D.hasTrend) && !(view && k === "region"));
-  const max = Object.fromEntries(cols.map(([k]) => [k, Math.max(0, ...V.map(v => val(v, k) ?? 0))]));
   const asc = k => k === "rank" || k === "gap_up" || k === "reg_rank";
   const rows = [...V].filter(v => !view || v.region === view)
     .sort((a, b) => sortKey === "region" ? a.region.localeCompare(b.region) || a.reg_rank - b.reg_rank
       : k_cmp(a, b, sortKey, asc(sortKey)));
   let h = `<tr>${cols.map(([k, l]) => `<th class="sort" data-k="${k}">${l}${k === sortKey ? (asc(k) ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
   for (const v of rows) {
-    h += `<tr data-id="${v.id}"${v.id === focus ? ' class="focus"' : ""}>` + cols.map(([k, , bar]) => {
+    h += `<tr data-id="${v.id}"${v.id === focus ? ' class="focus"' : ""}>` + cols.map(([k]) => {
       if (k === "title") return `<td title="${esc(v.title)}">${esc(short(v))}</td>`;
       if (k === "region") return `<td style="text-align:left"><span class="tag" data-region="${esc(v.region)}" title="Open ${esc(v.region)} table">${esc(v.region)}</span></td>`;
       if (k === "trend") return `<td style="white-space:nowrap">${trendHtml(v)}</td>`;
       if (k === "proj_low") return `<td style="white-space:nowrap">${range(v)}</td>`;
       const x = val(v, k);
       const txt = k === "likes_d" ? sgn(x) : k === "bench" || k === "lpv" ? pct(x) : k === "reg_rank" ? `${x} / ${v.reg_size}` : n0(x);
-      const w = bar && x != null && max[k] ? Math.min(100, x / max[k] * 100) : 0;
-      return `<td>${txt}${bar ? `<div class="bar"><i style="width:${w}%"></i></div>` : ""}</td>`;
+      return `<td>${txt}</td>`;
     }).join("") + "</tr>";
   }
   const t = document.getElementById("all");
