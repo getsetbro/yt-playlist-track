@@ -187,7 +187,6 @@ header h1{margin:0 0 .2rem;font-size:1.5rem}header p{margin:0 0 .6rem}
 .tablewrap table{margin:0}
 .tablewrap th{position:sticky;top:0;z-index:1;background:var(--background-alt)}
 @media (max-width:900px){body{height:auto}.layout{display:block}.side,.tablewrap{overflow:visible}}
-select{width:100%;max-width:100%;margin-top:.3rem}
 .panel{background:var(--background-alt);border:1px solid #2c3a4a;border-radius:10px;padding:.8rem 1rem;margin:.8rem 0}
 .panel h2{margin:.1rem 0 .7rem;font-size:1rem;line-height:1.3}
 .side h2{font-size:1rem}
@@ -228,7 +227,6 @@ tr.focus .bar i{background:var(--highlight)}
 <div class="tablewrap" id="tablewrap"><table id="all"></table></div>
 </main>
 <aside class="side">
-<label>Focus video: <select id="pick"></select></label>
 <div class="panel" id="summary"></div>
 <div class="panel" id="regionPanel"></div>
 <h2>Regions at a glance <span class="muted" style="font-size:.8rem">(click to open)</span></h2>
@@ -267,9 +265,6 @@ const rankBy = (k, v) => v[k] == null ? null : 1 + V.filter(o => o[k] != null &&
 const median = k => { const a = V.map(v => v[k]).filter(x => x != null).sort((x, y) => x - y);
   return !a.length ? null : a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2; };
 
-const pick = document.getElementById("pick");
-V.forEach(v => pick.add(new Option(`#${v.rank} · ${v.title.split(":")[0]}`, v.id)));
-pick.onchange = () => { focus = pick.value; render(); };
 
 const tile = (k, v, s = "") => `<div><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
 
@@ -420,7 +415,7 @@ function render() {
   // While a region table is open, follow the focus video if it moves to another region.
   const fr = V.find(v => v.id === focus).region;
   if (view && view !== fr) view = fr;
-  pick.value = focus; summary(); regions(); tabs(); table();
+  summary(); regions(); tabs(); table();
   const h = "#v=" + encodeURIComponent(focus) + (view ? "&r=" + encodeURIComponent(view) : "");
   if (location.hash !== h) history.replaceState(null, "", h);
 }
