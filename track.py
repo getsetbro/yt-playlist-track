@@ -99,11 +99,9 @@ def ytdlp_cmd():
     """Command that runs yt-dlp (CLI or Python module), or None if it isn't installed."""
     if shutil.which("yt-dlp"):
         return ["yt-dlp"]
-    try:
-        import yt_dlp  # noqa: F401
+    if importlib.util.find_spec("yt_dlp"):  # pip-installed module (checked without importing it)
         return [sys.executable, "-m", "yt_dlp"]
-    except ImportError:
-        return None
+    return None
 
 
 def fetch_tiktok():
