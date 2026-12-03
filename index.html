@@ -17,7 +17,7 @@ body.dragging{cursor:col-resize;user-select:none}
 .side{overflow-y:auto;padding:.6rem .4rem 1rem 0}
 .main{display:flex;flex-direction:column;min-height:0}
 .tablewrap{flex:1;min-height:0;overflow:auto;border:1px solid #2c3a4a;border-radius:10px;margin-bottom:.8rem}
-.tablewrap table{margin:0}
+.tablewrap table{margin:0;table-layout:auto}
 .tablewrap th{position:sticky;top:0;z-index:1;background:var(--background-alt)}
 @media (max-width:900px){body{height:auto}.layout{display:block}.side,.tablewrap{overflow:visible}.gutter{display:none}}
 .panel{margin:.8rem 0}
@@ -48,7 +48,7 @@ tr[data-id]{cursor:pointer}tr.focus td,tr.focus:hover td{background:#3a3418;font
 .tabs button.on{background:var(--selection);border-color:var(--selection);color:#fff}
 .tag[data-region]{cursor:pointer}.tag[data-region]:hover{background:var(--selection);color:#fff}
 </style></head><body>
-<header><p class="nav"><a href="index.html" class="on">YouTube likes race</a><a href="tiktok.html">TikTok</a></p>
+<header><p class="nav"><a href="index.html" class="on">YouTube likes race</a><a href="tiktok.html">TikTok</a><a href="facebook.html">Facebook</a><a href="instagram.html">Instagram</a></p>
 <h1>Popular Vote tracker: likes race</h1>
 <p class="muted"><a href="https://www.youtube.com/playlist?list=PLXH3Ganl_qaQ">2026 Popular Vote playlist</a> · snapshot 2026-12-03T22:55:39+00:00 · <b>6.0 days left</b> (ends Dec 9) · snapshots cover 4.5 h · excluded (no region in title): 2026 Breakthrough Junior Challenge Popular Vote</p></header>
 <div class="topbar"><div class="tabs" id="tabs"></div><div class="tabs winpick" id="winPick"></div></div>

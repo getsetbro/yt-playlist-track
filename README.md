@@ -43,3 +43,18 @@ the same entry's YouTube likes plus a TikTok + YouTube total. Entries are matche
 of the title. Each snapshot reads TikTok with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (`pip install yt-dlp`),
 checking the newest `TIKTOK_SCAN` posts. This is unofficial: if TikTok blocks it or yt-dlp isn't installed, the
 snapshot is saved without TikTok data and the page keeps showing the last good one.
+
+## Facebook and Instagram pages
+
+`facebook.html` and `instagram.html` show each entry's likes on
+[Breakthrough Prize on Facebook](https://www.facebook.com/BreakthroughPrize) /
+[@breakthrough on Instagram](https://www.instagram.com/breakthrough) next to its YouTube likes, plus a combined total.
+YouTube + Facebook is the official score. Both sites need a login to read post stats, so the numbers are **entered by
+hand** in `manual/facebook.csv` and `manual/instagram.csv`. Every entry is already listed there; fill in:
+
+- `likes`: Facebook likes + reactions, or Instagram likes (`1234` or `1,234`)
+- `post_url`: link to the post (optional; makes the name clickable)
+- `updated`: when you checked, e.g. `2026-12-04 14:00`
+
+Edit the CSV on GitHub (pencil icon) or locally and push. The pages rebuild on the next scheduled run (≤30 min),
+or right away with **Actions → Snapshot → Run workflow**. Don't change `youtube_id`; new entries are added automatically.
