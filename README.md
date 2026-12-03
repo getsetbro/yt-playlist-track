@@ -15,6 +15,9 @@ Each platform page shows only that platform's numbers. The home page adds them t
 | `tiktok.html` | TikTok likes, pace, views, comments, shares |
 | `facebook.html` / `instagram.html` | Likes entered by hand from `manual/*.csv` |
 
+All pages load the Water.css dark theme from a CDN, then `styles.css` (one hand-edited file; `track.py` doesn't
+write any CSS). `body.dash` styles the YouTube dashboard and `body.list` the single-table pages.
+
 ## Automatic updates
 
 `.github/workflows/snapshot.yml` runs every 30 minutes until voting closes (Dec 9). Each run takes a snapshot,

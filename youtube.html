@@ -1,53 +1,8 @@
 <!doctype html><html><head><meta charset="utf-8">
 <title>Popular Vote Tracker: YouTube</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
-<style>
-/* Water.css (dark) supplies the base look; these rules adapt the dashboard to it. */
-/* Layout: tabs across the top; below them the table (left, ~70%) and the selected row's detail panel (right, ~30%).
-   Each column scrolls on its own so the page doesn't. */
-body{max-width:none;margin:0;padding:.8rem 1.5rem 0;height:100vh;box-sizing:border-box;display:flex;flex-direction:column}
-header h1{margin:0 0 .2rem;font-size:1.5rem}header p{margin:0 0 .6rem}
-.nav{margin:0 0 .3rem!important;font-size:.9rem}.nav a{margin-right:1rem}.nav a.on{color:var(--text-bright);font-weight:700;text-decoration:none}
-.layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,var(--split,70%)) 1.2rem minmax(0,1fr)}
-/* Draggable divider between the table and the detail panel (see splitter() in JS). */
-.gutter{cursor:col-resize;position:relative;touch-action:none;outline:none}
-.gutter::before{content:"";position:absolute;top:0;bottom:.8rem;left:50%;width:2px;margin-left:-1px;background:#2c3a4a;border-radius:1px;transition:background .15s}
-.gutter:hover::before,.gutter:focus-visible::before,.gutter.drag::before{background:var(--links);width:4px;margin-left:-2px}
-body.dragging{cursor:col-resize;user-select:none}
-.side{overflow-y:auto;padding:.6rem .4rem 1rem 0}
-.main{display:flex;flex-direction:column;min-height:0}
-.tablewrap{flex:1;min-height:0;overflow:auto;border:1px solid #2c3a4a;border-radius:10px;margin-bottom:.8rem}
-.tablewrap table{margin:0;table-layout:auto}
-.tablewrap th{position:sticky;top:0;z-index:1;background:var(--background-alt)}
-@media (max-width:900px){body{height:auto}.layout{display:block}.side,.tablewrap{overflow:visible}.gutter{display:none}}
-.panel{margin:.8rem 0}
-.panel h2{margin:.1rem 0 .7rem;font-size:1rem;line-height:1.3}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem}
-.card{background:var(--background-alt);border:1px solid #2c3a4a;border-radius:10px;padding:.7rem .85rem;min-width:0}
-.card .s{margin-top:.15rem;line-height:1.35}
-.k{font-size:.7rem;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
-.v{font-size:1.15rem;font-weight:700;color:var(--text-bright)}
-.s{font-size:.85rem;color:var(--text-muted)}
-table{table-layout:auto}
-th,td{padding:.3rem .55rem;border-bottom:1px solid #2c3a4a;text-align:right;vertical-align:middle}
-td:nth-child(2){white-space:nowrap}
-th[data-k="region"]{text-align:left}
-th{color:var(--text-muted);font-size:.85rem}
-th:nth-child(2),td:nth-child(2){text-align:left}
-th.sort{cursor:pointer;user-select:none}th.sort:hover{color:var(--text-bright)}
-tr[data-id]:hover td{background:#26364a}
-tr[data-id]{cursor:pointer}tr.focus td,tr.focus:hover td{background:#3a3418;font-weight:600;color:var(--text-bright)}
-.tag{display:inline-block;background:#26364a;border-radius:4px;padding:0 .35rem;font-size:.8rem;color:#9fc6ee}
-.up{color:#4ade80}.down{color:#f87171}.muted{color:var(--text-muted)}
-.panel button{font-size:.8rem;padding:.3rem .8rem;margin:.8rem 0 0}
-#tableTitle{margin:.6rem 0;font-size:1.15rem}
-.tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:0}
-.topbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.6rem;margin:0 0 .2rem;padding-bottom:.6rem;border-bottom:1px solid #2c3a4a}
-.winpick{align-items:center}.winpick span{font-size:.8rem;margin-right:.2rem}.winpick button{padding:.35rem .6rem}
-.tabs button{padding:.35rem .8rem;margin:0;font-size:.85rem;border:1px solid #2c3a4a;background:var(--background)}
-.tabs button.on{background:var(--selection);border-color:var(--selection);color:#fff}
-.tag[data-region]{cursor:pointer}.tag[data-region]:hover{background:var(--selection);color:#fff}
-</style></head><body>
+<link rel="stylesheet" href="styles.css">
+</head><body class="dash">
 <header><p class="nav"><a href="index.html">All platforms</a><a href="youtube.html" class="on">YouTube</a><a href="tiktok.html">TikTok</a><a href="facebook.html">Facebook</a><a href="instagram.html">Instagram</a></p>
 <h1>Popular Vote tracker: YouTube</h1>
 <p class="muted"><a href="https://www.youtube.com/playlist?list=PLXH3Ganl_qaQ">2026 Popular Vote playlist</a> · snapshot 2026-12-03T22:55:39+00:00 · <b>6.0 days left</b> (ends Dec 9) · snapshots cover 4.5 h · excluded (no region in title): 2026 Breakthrough Junior Challenge Popular Vote</p></header>

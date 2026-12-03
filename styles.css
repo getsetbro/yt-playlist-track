@@ -1,0 +1,80 @@
+/* Popular Vote tracker: shared styles for every page.
+   Water.css (dark) supplies the base look; these rules adapt it.
+   body.dash = youtube.html (split layout); body.list = index, tiktok, facebook, instagram (one table). */
+
+/* ---------- Shared ---------- */
+body{max-width:none;margin:0}
+header h1{margin:0 0 .2rem;font-size:1.5rem}
+header p{margin:0 0 .6rem}
+.nav{margin:0 0 .3rem!important;font-size:.9rem}
+.nav a{margin-right:1rem}
+.nav a.on{color:var(--text-bright);font-weight:700;text-decoration:none}
+
+.tablewrap{overflow:auto;border:1px solid #2c3a4a;border-radius:10px}
+.tablewrap table{margin:0;table-layout:auto}
+.tablewrap th{position:sticky;top:0;z-index:1;background:var(--background-alt)}
+th,td{padding:.3rem .55rem;border-bottom:1px solid #2c3a4a;text-align:right;vertical-align:middle}
+th{color:var(--text-muted);font-size:.85rem}
+th:nth-child(2),td:nth-child(2){text-align:left}
+td:nth-child(2){white-space:nowrap}
+th.sort{cursor:pointer;user-select:none}
+th.sort:hover{color:var(--text-bright)}
+td.total{font-weight:700;color:var(--text-bright)}
+
+.tag{display:inline-block;background:#26364a;border-radius:4px;padding:0 .35rem;font-size:.8rem;color:#9fc6ee}
+.up{color:#4ade80}
+.down{color:#f87171}
+.muted{color:var(--text-muted)}
+
+.tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:0}
+.tabs button{padding:.35rem .8rem;margin:0;font-size:.85rem;border:1px solid #2c3a4a;background:var(--background)}
+.tabs button.on{background:var(--selection);border-color:var(--selection);color:#fff}
+
+/* ---------- Single-table pages ---------- */
+body.list{padding:.8rem 1.5rem 1rem}
+.list .tabs{margin:0 0 .6rem}
+.list th:nth-child(3),.list td:nth-child(3){text-align:left}
+.list tr:hover td{background:#26364a}
+
+/* ---------- YouTube dashboard ----------
+   Tabs across the top; below them the table (left, ~70%) and the selected row's detail panel (right, ~30%).
+   Each column scrolls on its own so the page doesn't. */
+body.dash{padding:.8rem 1.5rem 0;height:100vh;box-sizing:border-box;display:flex;flex-direction:column}
+.layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,var(--split,70%)) 1.2rem minmax(0,1fr)}
+/* Draggable divider between the table and the detail panel (see splitter() in the page script). */
+.gutter{cursor:col-resize;position:relative;touch-action:none;outline:none}
+.gutter::before{content:"";position:absolute;top:0;bottom:.8rem;left:50%;width:2px;margin-left:-1px;background:#2c3a4a;border-radius:1px;transition:background .15s}
+.gutter:hover::before,.gutter:focus-visible::before,.gutter.drag::before{background:var(--links);width:4px;margin-left:-2px}
+body.dragging{cursor:col-resize;user-select:none}
+.side{overflow-y:auto;padding:.6rem .4rem 1rem 0}
+.main{display:flex;flex-direction:column;min-height:0}
+.dash .tablewrap{flex:1;min-height:0;margin-bottom:.8rem}
+.dash th[data-k="region"]{text-align:left}
+.dash tr[data-id]{cursor:pointer}
+.dash tr[data-id]:hover td{background:#26364a}
+.dash tr.focus td,.dash tr.focus:hover td{background:#3a3418;font-weight:600;color:var(--text-bright)}
+.tag[data-region]{cursor:pointer}
+.tag[data-region]:hover{background:var(--selection);color:#fff}
+#tableTitle{margin:.6rem 0;font-size:1.15rem}
+.topbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.6rem;margin:0 0 .2rem;padding-bottom:.6rem;border-bottom:1px solid #2c3a4a}
+.winpick{align-items:center}
+.winpick span{font-size:.8rem;margin-right:.2rem}
+.winpick button{padding:.35rem .6rem}
+
+/* Detail panel cards */
+.panel{margin:.8rem 0}
+.panel h2{margin:.1rem 0 .7rem;font-size:1rem;line-height:1.3}
+.panel button{font-size:.8rem;padding:.3rem .8rem;margin:.8rem 0 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem}
+.card{background:var(--background-alt);border:1px solid #2c3a4a;border-radius:10px;padding:.7rem .85rem;min-width:0}
+.k{font-size:.7rem;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
+.v{font-size:1.15rem;font-weight:700;color:var(--text-bright)}
+.s{font-size:.85rem;color:var(--text-muted)}
+.card .s{margin-top:.15rem;line-height:1.35}
+
+@media (max-width:900px){
+  body.dash{height:auto}
+  .layout{display:block}
+  .side,.dash .tablewrap{overflow:visible}
+  .gutter{display:none}
+}
