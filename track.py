@@ -213,7 +213,7 @@ def window_metrics(snaps, days):
             "hasTrend": any(r["trend"] is not None for r in videos)}, skipped
 
 
-def build_dashboard(snaps, focus=None):
+def build_dashboard(snaps, focus=None, benchmark=BENCHMARK):
     if not snaps:
         sys.exit("No snapshots yet - run without --dashboard-only first.")
     latest = snaps[-1]
@@ -228,7 +228,7 @@ def build_dashboard(snaps, focus=None):
         print(f"Warning: --focus {focus} not an entry in the playlist; defaulting to likes leader.")
         focus = None
     data = {"windows": windows, "defaultWindow": str(DEFAULT_WINDOW_DAYS),
-            "focus": focus or videos[0]["id"], "benchmark": BENCHMARK,
+            "focus": focus or videos[0]["id"], "benchmark": benchmark,
             "daysLeft": left, "trendBand": TREND_BAND, "minSpan": MIN_SPAN_HOURS}
     span_h = days_between(parse_ts(snaps[0]["timestamp"]), now) * 24
     sub = (f'<a href="https://www.youtube.com/playlist?list={PLAYLIST_ID}">2026 Popular Vote playlist</a>'
@@ -236,7 +236,7 @@ def build_dashboard(snaps, focus=None):
            + (f" · snapshots cover {span_h:.1f} h" if len(snaps) > 1 else
               " · run again later to get recent likes/day")
            + (f' · excluded (no region in title): {html.escape("; ".join(skipped))}' if skipped else ""))
-    page = TEMPLATE.replace("__SUB__", sub).replace(
+    page = TEMPLATE.replace("__SUB__", sub).replace("__BENCH__", f"{benchmark:,}").replace(
         "__DATA__", json.dumps(data).replace("</", "<\\/"))
     DASHBOARD.write_text(page)
     print(f"Dashboard -> {DASHBOARD}")
@@ -308,7 +308,7 @@ tr[data-id]{cursor:pointer}tr.focus td,tr.focus:hover td{background:#3a3418;font
 so actual standings may differ. Likes/day is the change over the chosen pace window (1–5 days, top right); until
 snapshots cover that long it uses all snapshots so far, or the average since the video went live if there's only one.
 Trend compares it with a window twice as long.
-Benchmark: last year's top score of 66,000+ likes. Dislikes are <b>estimates</b> from
+Benchmark: last year's top score of __BENCH__+ likes. Dislikes are <b>estimates</b> from
 <a href="https://returnyoutubedislike.com" target="_blank">Return YouTube Dislike</a> (YouTube hides real dislike
 counts); they don't affect the score.</p>
 </aside>
@@ -321,6 +321,8 @@ __JS__
 JS = r"""
 const D = __DATA__;
 const B = D.benchmark, WINDOWS = Object.keys(D.windows);
+// Short benchmark label derived from D.benchmark (compact form, e.g. "100k", "1.3M").
+const BL = Intl.NumberFormat("en", {notation: "compact", maximumFractionDigits: 1}).format(B).toLowerCase().replace(/m$/, "M");
 // Pace window (days): every per-video figure is precomputed per window; useWindow() swaps the active set into V / D.
 let V, win;
 const useWindow = w => { win = D.windows[w] ? w : D.defaultWindow; const s = D.windows[win];
@@ -372,7 +374,7 @@ function summary() {
     tile("Momentum", trendHtml(f), f.trend == null ? `needs snapshots spanning ${D.paceWindow} h`
       : `recent ${n0(f.recent_pace)}/day vs ${D.longLabel} ${n0(f.long_pace)}/day`) +
     lead +
-    tile("vs last year's top (66k)", pct(f.likes / B), `${D.daysLeft.toFixed(1)} days left`) +
+    tile(`vs last year's top (${BL})`, pct(f.likes / B), `${D.daysLeft.toFixed(1)} days left`) +
     tile("Likes per view", pct(f.lpv), `median ${pct(median("lpv"))} · ${n0(f.views)} views`) +
     tile("Dislikes (est.)", n0(f.dislikes), f.dislikes == null ? "no estimate yet"
       : `${pct(f.dlr)} of likes + dislikes · median ${n0(median("dislikes"))}`) +
@@ -443,7 +445,7 @@ function bindRows(el) {
 const COLS = [
   ["rank", "#"], ["title", "Video"], ["region", "Region"], ["reg_rank", "Region #"], ["likes", "Likes"], ["likes_d", "Pace"],
   ["pace", "Likes/day"], ["trend", "Trend"],
-  ["bench", "% of 66k"], ["lpv", "Likes/view"], ["dislikes", "Dislikes (est.)"], ["views", "Views"],
+  ["bench", `% of ${BL}`], ["lpv", "Likes/view"], ["dislikes", "Dislikes (est.)"], ["views", "Views"],
 ];
 const val = (v, k) => k === "pace" ? pace(v) : k === "bench" ? v.likes / B : v[k];
 
@@ -531,8 +533,12 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--dashboard-only", action="store_true")
     ap.add_argument("--focus", metavar="VIDEO_ID", help="video preselected on the dashboard")
+    ap.add_argument("--benchmark", type=int, default=BENCHMARK, metavar="LIKES",
+                    help=f"likes target shown as '%% of ...' (default {BENCHMARK:,}: last year's top score)")
     args = ap.parse_args()
+    if args.benchmark <= 0:
+        ap.error("--benchmark must be a positive number of likes")
     if not args.dashboard_only:
         take_snapshot()
-    build_dashboard(load_snapshots(), args.focus)
+    build_dashboard(load_snapshots(), args.focus, args.benchmark)
 
