@@ -441,7 +441,7 @@ function bindRows(el) {
 }
 
 const COLS = [
-  ["rank", "#"], ["title", "Video"], ["region", "Region"], ["reg_rank", "Region #"], ["likes", "Likes"], ["likes_d", "Δ likes"],
+  ["rank", "#"], ["title", "Video"], ["region", "Region"], ["reg_rank", "Region #"], ["likes", "Likes"], ["likes_d", "Pace"],
   ["pace", "Likes/day"], ["trend", "Trend"],
   ["bench", "% of 66k"], ["lpv", "Likes/view"], ["dislikes", "Dislikes (est.)"], ["views", "Views"],
 ];
