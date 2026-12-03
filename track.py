@@ -30,6 +30,7 @@ METRICS = ("views", "likes", "comments")
 VOTE_START = datetime(2026, 11, 24, tzinfo=timezone.utc)
 VOTE_END = datetime(2026, 12, 10, tzinfo=timezone.utc)  # end of Dec 9 (UTC assumed)
 BENCHMARK = 66_000  # last year's top score, in likes
+PACE_WINDOW_HOURS = 6  # "recent" likes/day compares against the newest snapshot at least this old
 
 
 def api_get(endpoint, **params):
@@ -117,10 +118,20 @@ def rank_group(group, prefix, left):
         r[prefix + "proj_rank"] = 1 + sum(pj(o) > pj(r) for o in group)
 
 
+def pick_baseline(snaps):
+    """Snapshot to measure recent pace against: the newest one at least PACE_WINDOW_HOURS older than
+    the latest (smooths out frequent scheduled runs), else the oldest one, else None."""
+    if len(snaps) < 2:
+        return None
+    now = parse_ts(snaps[-1]["timestamp"])
+    older = [s for s in snaps[:-1] if days_between(parse_ts(s["timestamp"]), now) * 24 >= PACE_WINDOW_HOURS]
+    return older[-1] if older else snaps[0]
+
+
 def build_dashboard(snaps, focus=None):
     if not snaps:
         sys.exit("No snapshots yet - run without --dashboard-only first.")
-    latest, prev = snaps[-1], (snaps[-2] if len(snaps) > 1 else None)
+    latest, prev = snaps[-1], pick_baseline(snaps)
     now = parse_ts(latest["timestamp"])
     left = days_between(now, VOTE_END)
     gap_days = days_between(parse_ts(prev["timestamp"]), now) if prev else 0

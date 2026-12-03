@@ -1,0 +1,49 @@
+name: Snapshot
+
+# Takes a snapshot of the playlist's stats, rebuilds index.html and commits both,
+# which redeploys GitHub Pages. Needs the repo secret YOUTUBE_API_KEY.
+on:
+  schedule:
+    - cron: "*/30 * * * *"   # every 30 min (UTC); GitHub may delay scheduled runs a few minutes
+  workflow_dispatch: {}      # "Run workflow" button on the Actions tab
+
+permissions:
+  contents: write
+
+concurrency:
+  group: snapshot
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Skip after voting closes
+        id: open
+        run: |
+          # VOTE_END in track.py is 2026-12-10T00:00Z; keep one extra day for a final snapshot.
+          if [ "$(date -u +%s)" -lt "$(date -u -d 2026-12-11T00:00:00Z +%s)" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Voting is over; nothing to do."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.open.outputs.run == 'true'
+
+      - name: Take snapshot and rebuild dashboard
+        if: steps.open.outputs.run == 'true'
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: python3 track.py
+
+      - name: Commit and push
+        if: steps.open.outputs.run == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add snapshots index.html
+          git diff --cached --quiet && { echo "No changes"; exit 0; }
+          git commit -m "Snapshot $(date -u +%Y-%m-%dT%H:%MZ)"
+          git pull --rebase --quiet
+          git push
