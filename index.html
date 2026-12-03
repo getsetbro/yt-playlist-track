@@ -1,0 +1,198 @@
+<!doctype html><html><head><meta charset="utf-8">
+<title>Popular Vote Tracker</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
+<style>
+/* Water.css (dark) supplies the base look; these rules adapt the dashboard to it. */
+body{max-width:1280px}
+select{max-width:100%;margin-top:.3rem}
+.panel{background:var(--background-alt);border:1px solid #2c3a4a;border-radius:10px;padding:1rem 1.2rem;margin:1rem 0 2rem}
+.panel h2{margin:.2rem 0 .8rem;font-size:1.15rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:.8rem 1.5rem}
+.k{font-size:.75rem;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
+.v{font-size:1.35rem;font-weight:700;color:var(--text-bright)}
+.s{font-size:.85rem;color:var(--text-muted)}
+table{table-layout:auto}
+th,td{padding:.45rem .6rem;border-bottom:1px solid #2c3a4a;text-align:right;vertical-align:middle}
+th{color:var(--text-muted);font-size:.85rem}
+th:nth-child(2),td:nth-child(2){text-align:left}
+th.sort{cursor:pointer;user-select:none}th.sort:hover{color:var(--text-bright)}
+tr[data-id]:hover td{background:#26364a}
+tr[data-id]{cursor:pointer}tr.focus td,tr.focus:hover td{background:#3a3418;font-weight:600;color:var(--text-bright)}
+table.mini{margin-top:1rem}
+.tag{display:inline-block;background:#26364a;border-radius:4px;padding:0 .35rem;font-size:.8rem;color:#9fc6ee}
+.bar{height:6px;background:#2c3a4a;border-radius:3px;margin-top:3px}
+.bar i{display:block;height:100%;background:var(--links);border-radius:3px}
+tr.focus .bar i{background:var(--highlight)}
+.up{color:#4ade80}.down{color:#f87171}.muted{color:var(--text-muted)}
+.note{font-size:.85rem;color:var(--text-muted);max-width:60rem}
+</style></head><body>
+<h1>Popular Vote tracker: likes race</h1>
+<p class="muted"><a href="https://www.youtube.com/playlist?list=PLXH3Ganl_qaQ">2026 Popular Vote playlist</a> · snapshot 2026-12-03T18:27:52+00:00 · <b>6.2 days left</b> (ends Dec 9) · run again later to get recent likes/day · excluded (no region in title): 2026 Breakthrough Junior Challenge Popular Vote</p>
+<label>Focus video: <select id="pick"></select></label>
+<div class="panel" id="summary"></div>
+<div class="panel" id="regionPanel"></div>
+<h2>Regions at a glance</h2>
+<table id="regions"></table>
+<h2>Leaderboard <span class="muted" style="font-size:.9rem">(click a column to sort, a row to focus)</span>
+ <label style="font-size:.9rem;font-weight:400;margin-left:1rem"><input type="checkbox" id="regionOnly"> focus video's region only</label></h2>
+<table id="all"></table>
+<p class="note">Score = YouTube likes + likes/reactions on the Facebook post. <b>This only tracks YouTube likes</b>,
+so actual standings may differ. Likes/day uses the change since the previous snapshot when there is one, otherwise
+the average since the video went live. "Projected" assumes that pace holds until Dec 9.
+Benchmark: last year's top score of 66,000+ likes.</p>
+<script>
+
+const D = {"videos": [{"id": "i_mtgWHGQNU", "title": "Dora, Physics, Brazil, South/Central America Region: 2026 Breakthrough Junior Challenge", "region": "South/Central America", "views": 22679, "likes": 19237, "likes_d": null, "avg_pace": 2094.2637213926337, "recent_pace": null, "projected": 32285.620377428862, "lpv": 0.8482296397548392, "rank": 1, "size": 30, "gap_up": null, "gap_top": 0, "lead": 15862, "need_top": null, "proj_rank": 1, "reg_rank": 1, "reg_size": 2, "reg_gap_up": null, "reg_gap_top": 0, "reg_lead": 18891, "reg_need_top": null, "reg_proj_rank": 1}, {"id": "Bd6rgrLA4I4", "title": "Azra, Life Sciences, Turkey, Middle East/Africa Region: 2026 Breakthrough Junior Challenge", "region": "Middle East/Africa", "views": 16169, "likes": 3375, "likes_d": null, "avg_pace": 367.4094233713217, "recent_pace": null, "projected": 5664.198843340704, "lpv": 0.2087327602201744, "rank": 2, "size": 30, "gap_up": 15862, "gap_top": 15862, "lead": null, "need_top": 4640.066280427274, "proj_rank": 2, "reg_rank": 1, "reg_size": 3, "reg_gap_up": null, "reg_gap_top": 0, "reg_lead": 2863, "reg_need_top": null, "reg_proj_rank": 1}, {"id": "syh13Qyt7dE", "title": "Keith, Life Sciences, Qatar, Middle East/Africa Region: 2026 Breakthrough Junior Challenge", "region": "Middle East/Africa", "views": 2467, "likes": 512, "likes_d": null, "avg_pace": 55.738423738423734, "recent_pace": null, "projected": 859.2865066465066, "lpv": 0.2075395216862586, "rank": 3, "size": 30, "gap_up": 2863, "gap_top": 18725, "lead": null, "need_top": 5099.569037110931, "proj_rank": 3, "reg_rank": 2, "reg_size": 3, "reg_gap_up": 2863, "reg_gap_top": 2863, "reg_lead": null, "reg_need_top": 826.9121800549791, "reg_proj_rank": 2}, {"id": "xMc6n_BGXUw", "title": "Marcus, Life Sciences, USA, North America Region: 2026 Breakthrough Junior Challenge", "region": "North America", "views": 5354, "likes": 490, "likes_d": null, "avg_pace": 53.342069121927246, "recent_pace": null, "projected": 822.3556641929265, "lpv": 0.09152035861038475, "rank": 4, "size": 30, "gap_up": 22, "gap_top": 18747, "lead": null, "need_top": 5103.099969925127, "proj_rank": 4, "reg_rank": 1, "reg_size": 17, "reg_gap_up": null, "reg_gap_top": 0, "reg_lead": 94, "reg_need_top": null, "reg_proj_rank": 1}, {"id": "afnTgLsGF5Y", "title": "Chaiden, Physics, Canada, North America Region: 2026 Breakthrough Junior Challenge", "region": "North America", "views": 2429, "likes": 396, "likes_d": null, "avg_pace": 43.11105622994983, "recent_pace": null, "projected": 664.6098226638476, "lpv": 0.16303005351996708, "rank": 5, "size": 30, "gap_up": 94, "gap_top": 18841, "lead": null, "need_top": 5118.186682858505, "proj_rank": 5, "reg_rank": 2, "reg_size": 17, "reg_gap_up": 94, "reg_gap_top": 94, "reg_lead": null, "reg_need_top": 68.42878205530614, "reg_proj_rank": 2}, {"id": "qDAOofr48J4", "title": "Luciana, Mathematics, Ecuador, South/Central America Region: 2026 Breakthrough Junior Challenge", "region": "South/Central America", "views": 1354, "likes": 346, "likes_d": null, "avg_pace": 37.666079940126174, "recent_pace": null, "projected": 580.6840912269472, "lpv": 0.2555391432791728, "rank": 6, "size": 30, "gap_up": 50, "gap_top": 18891, "lead": null, "need_top": 5126.211530163494, "proj_rank": 6, "reg_rank": 2, "reg_size": 2, "reg_gap_up": 18891, "reg_gap_top": 18891, "reg_lead": null, "reg_need_top": 5126.211530163494, "reg_proj_rank": 2}, {"id": "WbBBJp0YkdY", "title": "Malaak, Life Sciences, USA, North America Region: 2026 Breakthrough Junior Challenge", "region": "North America", "views": 919, "likes": 271, "likes_d": null, "avg_pace": 29.501876122964802, "recent_pace": null, "projected": 454.8158098324467, "lpv": 0.29488574537540807, "rank": 7, "size": 30, "gap_up": 75, "gap_top": 18966, "lead": null, "need_top": 5138.248801120978, "proj_rank": 7, "reg_rank": 3, "reg_size": 17, "reg_gap_up": 125, "reg_gap_top": 219, "reg_lead": null, "reg_need_top": 88.4909003177781, "reg_proj_rank": 3}, {"id": "tEtOfjAsFSQ", "title": "Hamayit, Life Sciences, India, India Region: 2026 Breakthrough Junior Challenge", "region": "India", "views": 3796, "likes": 255, "likes_d": null, "avg_pace": 27.760732524485313, "recent_pace": null, "projected": 427.96735669492045, "lpv": 0.06717597471022128, "rank": 8, "size": 30, "gap_up": 16, "gap_top": 18982, "lead": null, "need_top": 5140.816752258574, "proj_rank": 8, "reg_rank": 1, "reg_size": 2, "reg_gap_up": null, "reg_gap_top": 0, "reg_lead": 58, "reg_need_top": null, "reg_proj_rank": 1}, {"id": "4cZrFjynQCU", "title": "Aadya, Life Sciences, USA, North America Region: 2026 Breakthrough Junior Challenge", "region": "North America", "views": 1373, "likes": 242, "likes_d": null, "avg_pace": 26.34564547385823, "recent_pace": null, "projected": 406.15044718346246, "lpv": 0.17625637290604515, "rank": 9, "size": 30, "gap_up": 13, "gap_top": 18995, "lead": null, "need_top": 5142.9032125578715, "proj_rank": 9, "reg_rank": 4, "reg_size": 17, "reg_gap_up": 29, "reg_gap_top": 248, "reg_lead": null, "reg_need_top": 93.1453117546716, "reg_proj_rank": 4}, {"id": "_nf0lbwLp1Y", "title": "Delna, Life Sciences, Canada, North America Region: 2026 Breakthrough Junior Challenge", "region": "North America", "views": 1149, "likes": 223, "likes_d": null, "avg_pace": 24.27712452560116, "recent_pace": null, "projected": 374.26222096779884, "lpv": 0.19408181026979981, "rank": 10, "size": 30, "gap_up": 19, "gap_top": 19014, "lead": null, "need_top": 5145.952654533767, "proj_rank": 10, "reg_rank": 5, "reg_size": 17, "reg_gap_up": 19, "reg_gap_top": 267, "reg_lead": null, "reg_need_top": 96.19475373056733, "reg_proj_rank": 5}, {"id": "sIEz2EM6LCI", "title": "Anika, Physics, USA, North America Region: 2026 Breakthrough Junior Challenge", "region": "North America", "views": 3403, "likes": 211, "likes_d": null, "avg_pace": 22.97067428726951, "recent_pace": null, "projected": 354.1221892096901, "lpv": 0.06200411401704378, "rank": 11, "size": 30, "gap_up": 12, "gap_top": 19026, "lead": null, "need_top": 5147.878617886964, "proj_rank": 11, "reg_rank": 6, "reg_size": 17, "reg_gap_up": 12, "reg_gap_top": 279, "reg_lead": null, "reg_need_top": 98.12071708376463, "reg_proj_rank": 6}, {"id": "9H1uy5FAWwU", "title": "Riya, Life Sciences, India, India Region: 2026 Breakthrough Junior Challenge", "region": "India", "views": 865, "likes": 197, "likes_d": null, "avg_pace": 21.44568901432585, "recent_pace": null, "projected": 330.62054254287045, "lpv": 0.2277456647398844, "rank": 12, "size": 30, "gap_up": 14, "gap_top": 19040, "lead": null, "need_top": 5150.125575132361, "proj_rank": 12, "reg_rank": 2, "reg_size": 2, "reg_gap_up": 58, "reg_gap_top": 58, "reg_lead": null, "reg_need_top": 37.06955539827229, "reg_proj_rank": 2}, {"id": "JftQpMYtOpY", "title": "Uchenna, Physics, USA, North America Region: 2026 Breakthrough Junior Challenge", "region": "North America", "views": 1229, "likes": 157, "likes_d": null, "avg_pace": 17.091277461104642, "recent_pace": null, "projected": 263.4897362625178, "lpv": 0.1277461350691619, "rank": 13, "size": 30, "gap_up": 40, "gap_top": 19080, "lead": null, "need_top": 5156.545452976352, "proj_rank": 14, "reg_rank": 7, "reg_size": 17, "reg_gap_up": 54, "reg_gap_top": 333, "reg_lead": null, "reg_need_top": 106.78755217315252, "reg_proj_rank": 8}, {"id": "jdU8tozRaRc", "title": "Laney, Life Sciences, USA, North America Region: 2026 Breakthrough Junior Challenge", "region": "North America", "views": 737, "likes": 157, "likes_d": null, "avg_pace": 17.09168662721178, "recent_pace": null, "projected": 263.49228563256554, "lpv": 0.2130257801899593, "rank": 14, "size": 30, "gap_up": 0, "gap_top": 19080, "lead": null, "need_top": 5156.545452976352, "proj_rank": 13, "reg_rank": 8, "reg_size": 17, "reg_gap_up": 0, "reg_gap_top": 333, "reg_lead": null, "reg_need_top": 106.78755217315252, "reg_proj_rank": 7}, {"id": "8trokP_E1vI", "title": "Tej, Life Sciences, New Zealand, Australia/Oceania Region: 2026 Breakthrough Junior Challenge", "region": "Australia/Oceania", "views": 1165, "likes": 131, "likes_d": null, "avg_pace": 14.26148577303896, "recent_pace": null, "projected": 219.85829992162635, "lpv": 0.11244635193133047, "rank": 15, "size": 30, "gap_up": 26, "gap_top": 19106, "lead": null, "need_top": 5160.718373574946, "proj_rank": 15, "reg_rank": 1, "reg_size": 2, "reg_gap_up": null, "reg_gap_top": 0, "reg_lead": 7, "reg_need_top": null, "reg_proj_rank": 1}, {"id": "Bj6QQp0NPc0", "title": "Abelia, Life Sciences, Australia, Australia/Oceania Region: 2026 Breakthrough Junior Challenge", "region": "Australia/Oceania", "views": 1142, "likes": 124, "likes_d": null, "avg_pace": 13.498962403343493, "recent_pace": null, "projected": 208.10728510031362, "lpv": 0.1085814360770578, "rank": 16, "size": 30, "gap_up": 7, "gap_top": 19113, "lead": null, "need_top": 5161.841852197645, "proj_rank": 16, "reg_rank": 2, "reg_size": 2, "reg_gap_up": 7, "reg_gap_top": 7, "reg_lead": null, "reg_need_top": 15.384964395737388, "reg_proj_rank": 2}, {"id": "BvRy7fRkLmg", "title": "Aiden, Physics, USA, North America Region: 2026 Breakthrough Junior Challenge", "region": "North America", "views": 1736, "likes": 122, "likes_d": null, "avg_pace": 13.281387812290523, "recent_pace": null, "projected": 204.75165437748535, "lpv": 0.07027649769585254, "rank": 17, "size": 30, "gap_up": 2, "gap_top": 19115, "lead": null, "need_top": 5162.162846089844, "proj_rank": 17, "reg_rank": 9, "reg_size": 17, "reg_gap_up": 35, "reg_gap_top": 368, "reg_lead": null, "reg_need_top": 112.40494528664466, "reg_proj_rank": 9}, {"id": "P2iJipiFa0U", "title": "Elliot, Physics, USA, North America Region: 2026 Breakthrough Junior Challenge", "region": "North America", "views": 1532, "likes": 120, "likes_d": null, "avg_pace": 13.06395643331813, "recent_pace": null, "projected": 201.39691595874172, "lpv": 0.0783289817232376, "rank": 18, "size": 30, "gap_up": 2, "gap_top": 19117, "lead": null, "need_top": 5162.483839982044, "proj_rank": 18, "reg_rank": 10, "reg_size": 17, "reg_gap_up": 2, "reg_gap_top": 370, "reg_lead": null, "reg_need_top": 112.72593917884421, "reg_proj_rank": 10}, {"id": "pfVz5uBZx3k", "title": "Jenny, Physics, Viet Nam, Asia Region: 2026 Breakthrough Junior Challenge", "region": "Asia", "views": 1030, "likes": 104, "likes_d": null, "avg_pace": 11.321967181717723, "recent_pace": null, "projected": 174.54319385416363, "lpv": 0.10097087378640776, "rank": 19, "size": 30, "gap_up": 16, "gap_top": 19133, "lead": null, "need_top": 5165.05179111964, "proj_rank": 19, "reg_rank": 1, "reg_size": 2, "reg_gap_up": null, "reg_gap_top": 0, "reg_lead": 78, "reg_need_top": null, "reg_proj_rank": 1}, {"id": "IXmvJve9G9Y", "title": "Fatima, Physics, Lebanon, Middle East/Africa Region: 2026 Breakthrough Junior Challenge", "region": "Middle East/Africa", "views": 615, "likes": 92, "likes_d": null, "avg_pace": 10.015523254641856, "recent_pace": null, "projected": 154.403201419269, "lpv": 0.14959349593495935, "rank": 20, "size": 30, "gap_up": 12, "gap_top": 19145, "lead": null, "need_top": 5166.977754472838, "proj_rank": 20, "reg_rank": 3, "reg_size": 3, "reg_gap_up": 420, "reg_gap_top": 3283, "reg_lead": null, "reg_need_top": 894.3208974168849, "reg_proj_rank": 3}, {"id": "uswBWoQcy6E", "title": "Josephine, Life Sciences, Canada, North America Region: 2026 Breakthrough Junior Challenge", "region": "North America", "views": 894, "likes": 88, "likes_d": null, "avg_pace": 9.580041580041579, "recent_pace": null, "projected": 147.68986832986832, "lpv": 0.09843400447427293, "rank": 21, "size": 30, "gap_up": 4, "gap_top": 19149, "lead": null, "need_top": 5167.619742257237, "proj_rank": 21, "reg_rank": 11, "reg_size": 17, "reg_gap_up": 32, "reg_gap_top": 402, "reg_lead": null, "reg_need_top": 117.86184145403703, "reg_proj_rank": 11}, {"id": "PwNBuGphzh4", "title": "Sudarshan, Life Sciences, USA, North America Region: 2026 Breakthrough Junior Challenge", "region": "North America", "views": 649, "likes": 77, "likes_d": null, "avg_pace": 8.38234627073285, "recent_pace": null, "projected": 129.22745026887816, "lpv": 0.11864406779661017, "rank": 22, "size": 30, "gap_up": 11, "gap_top": 19160, "lead": null, "need_top": 5169.385208664334, "proj_rank": 22, "reg_rank": 12, "reg_size": 17, "reg_gap_up": 11, "reg_gap_top": 413, "reg_lead": null, "reg_need_top": 119.62730786113457, "reg_proj_rank": 12}, {"id": "SxDuggnB6Ug", "title": "Layla, Life Sciences, USA, North America Region: 2026 Breakthrough Junior Challenge", "region": "North America", "views": 4148, "likes": 75, "likes_d": null, "avg_pace": 8.164911042790182, "recent_pace": null, "projected": 125.872687868555, "lpv": 0.01808100289296046, "rank": 23, "size": 30, "gap_up": 2, "gap_top": 19162, "lead": null, "need_top": 5169.706202556534, "proj_rank": 23, "reg_rank": 13, "reg_size": 17, "reg_gap_up": 2, "reg_gap_top": 415, "reg_lead": null, "reg_need_top": 119.9483017533341, "reg_proj_rank": 13}, {"id": "OnnwhK8-s84", "title": "Autreyee, Life Sciences, USA, North America Region: 2026 Breakthrough Junior Challenge", "region": "North America", "views": 816, "likes": 74, "likes_d": null, "avg_pace": 8.055781651223562, "recent_pace": null, "projected": 124.19274102708192, "lpv": 0.09068627450980392, "rank": 24, "size": 30, "gap_up": 1, "gap_top": 19163, "lead": null, "need_top": 5169.866699502633, "proj_rank": 24, "reg_rank": 14, "reg_size": 17, "reg_gap_up": 1, "reg_gap_top": 416, "reg_lead": null, "reg_need_top": 120.10879869943389, "reg_proj_rank": 14}, {"id": "EtFkpVnkb50", "title": "Anamika, Physics, USA, North America Region: 2026 Breakthrough Junior Challenge", "region": "North America", "views": 642, "likes": 55, "likes_d": null, "avg_pace": 5.9873977373382035, "recent_pace": null, "projected": 92.30536862437269, "lpv": 0.08566978193146417, "rank": 25, "size": 30, "gap_up": 19, "gap_top": 19182, "lead": null, "need_top": 5172.916141478529, "proj_rank": 25, "reg_rank": 15, "reg_size": 17, "reg_gap_up": 19, "reg_gap_top": 435, "reg_lead": null, "reg_need_top": 123.15824067532962, "reg_proj_rank": 15}, {"id": "wh-u_-apF1U", "title": "Anie, Physics, Canada, North America Region: 2026 Breakthrough Junior Challenge", "region": "North America", "views": 5830, "likes": 51, "likes_d": null, "avg_pace": 5.552139509097324, "recent_pace": null, "projected": 85.59342775061741, "lpv": 0.008747855917667238, "rank": 26, "size": 30, "gap_up": 4, "gap_top": 19186, "lead": null, "need_top": 5173.558129262929, "proj_rank": 26, "reg_rank": 16, "reg_size": 17, "reg_gap_up": 4, "reg_gap_top": 439, "reg_lead": null, "reg_need_top": 123.80022845972873, "reg_proj_rank": 16}, {"id": "rRavdqIjbvI", "title": "Marc, Physics, Canada, North America Region: 2026 Breakthrough Junior Challenge", "region": "North America", "views": 1060, "likes": 32, "likes_d": null, "avg_pace": 3.4835593085800034, "recent_pace": null, "projected": 53.70483235496825, "lpv": 0.03018867924528302, "rank": 27, "size": 30, "gap_up": 19, "gap_top": 19205, "lead": null, "need_top": 5176.607571238824, "proj_rank": 28, "reg_rank": 17, "reg_size": 17, "reg_gap_up": 19, "reg_gap_top": 458, "reg_lead": null, "reg_need_top": 126.84967043562446, "reg_proj_rank": 17}, {"id": "SV2BNXSCVVU", "title": "Keiyona, Life Sciences, UK, Europe Region: 2026 Breakthrough Junior Challenge", "region": "Europe", "views": 636, "likes": 32, "likes_d": null, "avg_pace": 3.4836997677785493, "recent_pace": null, "projected": 53.70570750681355, "lpv": 0.050314465408805034, "rank": 28, "size": 30, "gap_up": 0, "gap_top": 19205, "lead": null, "need_top": 5176.607571238824, "proj_rank": 27, "reg_rank": 1, "reg_size": 2, "reg_gap_up": null, "reg_gap_top": 0, "reg_lead": 19, "reg_need_top": null, "reg_proj_rank": 1}, {"id": "iYQibt7Pby8", "title": "Zong, Mathematics, Hong Kong, Asia Region: 2026 Breakthrough Junior Challenge", "region": "Asia", "views": 634, "likes": 26, "likes_d": null, "avg_pace": 2.830427600701055, "recent_pace": null, "projected": 43.63539848877544, "lpv": 0.04100946372239748, "rank": 29, "size": 30, "gap_up": 6, "gap_top": 19211, "lead": null, "need_top": 5177.570552915423, "proj_rank": 29, "reg_rank": 2, "reg_size": 2, "reg_gap_up": 78, "reg_gap_top": 78, "reg_lead": null, "reg_need_top": 23.84072897750022, "reg_proj_rank": 2}, {"id": "n7Xq7-6rxK4", "title": "Aaryan, Life Sciences, UK, Europe Region: 2026 Breakthrough Junior Challenge", "region": "Europe", "views": 528, "likes": 13, "likes_d": null, "avg_pace": 1.4152351984315483, "recent_pace": null, "projected": 21.817832568301604, "lpv": 0.02462121212121212, "rank": 30, "size": 30, "gap_up": 13, "gap_top": 19224, "lead": null, "need_top": 5179.65701321472, "proj_rank": 30, "reg_rank": 2, "reg_size": 2, "reg_gap_up": 19, "reg_gap_top": 19, "reg_lead": null, "reg_need_top": 6.533141743674285, "reg_proj_rank": 2}], "focus": "i_mtgWHGQNU", "benchmark": 66000, "daysLeft": 6.230648148148148, "hasRecent": false, "gapHours": 0};
+const V = D.videos, B = D.benchmark;
+let focus = D.focus, sortKey = "likes", regionOnly = false;
+// Focus video is kept in the URL hash (#v=VIDEO_ID) so a refresh or shared link keeps it.
+const hashFocus = () => { const id = new URLSearchParams(location.hash.slice(1)).get("v");
+  return D.videos.some(v => v.id === id) ? id : null; };
+focus = hashFocus() ?? focus;
+const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const n0 = x => x == null ? "—" : Math.round(x).toLocaleString();
+const pct = x => x == null ? "—" : (x * 100).toFixed(1) + "%";
+const sgn = x => x == null ? "—" : `<span class="${x > 0 ? "up" : x < 0 ? "down" : "muted"}">${x > 0 ? "+" : ""}${Math.round(x).toLocaleString()}</span>`;
+const pace = v => v.recent_pace ?? v.avg_pace;
+const rankBy = (k, v) => v[k] == null ? null : 1 + V.filter(o => o[k] != null && o[k] > v[k]).length;
+const median = k => { const a = V.map(v => v[k]).filter(x => x != null).sort((x, y) => x - y);
+  return !a.length ? null : a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2; };
+
+const pick = document.getElementById("pick");
+V.forEach(v => pick.add(new Option(`#${v.rank} · ${v.title.split(":")[0]}`, v.id)));
+pick.onchange = () => { focus = pick.value; render(); };
+
+const tile = (k, v, s = "") => `<div><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+
+function summary() {
+  const f = V.find(v => v.id === focus), top = V[0], p = pace(f), pr = rankBy("projected", f);
+  const paceRank = V.filter(v => pace(v) != null && pace(v) > p).length + 1;
+  let chase;
+  if (f.rank === 1) {
+    const second = V[1];
+    chase = tile("Lead over #2", sgn(f.likes - second.likes),
+      `#2 pace ${n0(pace(second))}/day vs yours ${n0(p)}/day`);
+  } else {
+    chase = tile("Gap to #" + (f.rank - 1), n0(f.gap_up), f.rank > 2 ? `Gap to #1: ${n0(f.gap_top)}` : "") +
+      tile("Needed to catch #1", f.need_top == null ? "—" : n0(f.need_top) + "/day",
+        `If #1 keeps ${n0(pace(top))}/day · you're at ${n0(p)}/day` +
+        (f.need_top && p ? ` (${(f.need_top / p).toFixed(1)}× your pace)` : ""));
+  }
+  document.getElementById("summary").innerHTML =
+    `<h2><a href="https://www.youtube.com/watch?v=${f.id}" target="_blank">${esc(f.title)}</a></h2><div class="grid">` +
+    tile("Likes rank", `#${f.rank} of ${V.length}`, `${n0(f.likes)} likes · median ${n0(median("likes"))}`) +
+    tile("Likes/day", n0(p), `pace rank #${paceRank} · ` +
+      (D.hasRecent ? `last ${D.gapHours} h` : "avg since launch") +
+      (f.likes_d != null ? ` (${sgn(f.likes_d)})` : "")) +
+    tile("Projected Dec 9", n0(f.projected), `projected rank #${pr} · ${D.daysLeft.toFixed(1)} days left`) +
+    chase +
+    tile("vs last year's top (66k)", pct(f.likes / B), `projected ${pct(f.projected / B)}`) +
+    tile("Likes per view", pct(f.lpv), `median ${pct(median("lpv"))} · ${n0(f.views)} views`) +
+    `</div>`;
+  regionPanel(f);
+}
+
+function regionPanel(f) {
+  const R = V.filter(v => v.region === f.region), lead = R[0], p = pace(f);
+  const pr = R.filter(v => pace(v) != null && pace(v) > p).length + 1;
+  const med = (() => { const a = R.map(v => v.likes ?? 0).sort((x, y) => x - y);
+    return a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2; })();
+  let chase;
+  if (R.length === 1) chase = tile("Region competition", "Only entry", "no other videos in this region");
+  else if (f.reg_rank === 1) chase = tile("Lead over regional #2", sgn(f.reg_lead),
+    `${esc(R[1].title.split(",")[0])} · ${n0(pace(R[1]))}/day vs yours ${n0(p)}/day`);
+  else chase = tile(`Gap to regional #${f.reg_rank - 1}`, n0(f.reg_gap_up),
+      f.reg_rank > 2 ? `Gap to regional #1: ${n0(f.reg_gap_top)}` : esc(lead.title.split(",")[0])) +
+    tile("Needed to lead region", f.reg_need_top == null ? "—" : n0(f.reg_need_top) + "/day",
+      `If ${esc(lead.title.split(",")[0])} keeps ${n0(pace(lead))}/day · you're at ${n0(p)}/day` +
+      (f.reg_need_top && p ? ` (${(f.reg_need_top / p).toFixed(1)}× your pace)` : ""));
+  let h = `<h2>Within ${esc(f.region)} <span class="muted" style="font-size:.9rem">(${R.length} entries)</span></h2><div class="grid">` +
+    tile("Region rank", `#${f.reg_rank} of ${R.length}`, `overall #${f.rank} of ${V.length}`) +
+    tile("Likes/day in region", n0(p), `pace rank #${pr} of ${R.length}`) +
+    tile("Projected region rank", `#${f.reg_proj_rank}`, `${n0(f.projected)} likes by Dec 9`) +
+    chase +
+    tile("Share of region likes", pct((f.likes ?? 0) / (R.reduce((s, v) => s + (v.likes ?? 0), 0) || 1)),
+      `region median ${n0(med)} likes`) + `</div>`;
+  h += `<table class="mini"><tr><th>#</th><th>Video</th><th>Likes</th>${D.hasRecent ? "<th>Δ likes</th>" : ""}` +
+    `<th>Likes/day</th><th>Projected Dec 9</th><th>Gap to next</th><th>Overall</th></tr>`;
+  const max = Math.max(1, ...R.map(v => v.likes ?? 0));
+  for (const v of R) h += `<tr data-id="${v.id}"${v.id === f.id ? ' class="focus"' : ""}><td>${v.reg_rank}</td>` +
+    `<td><a href="https://www.youtube.com/watch?v=${v.id}" target="_blank">${esc(v.title)}</a></td>` +
+    `<td>${n0(v.likes)}<div class="bar"><i style="width:${(v.likes ?? 0) / max * 100}%"></i></div></td>` +
+    (D.hasRecent ? `<td>${sgn(v.likes_d)}</td>` : "") +
+    `<td>${n0(pace(v))}</td><td>${n0(v.projected)}</td><td>${n0(v.reg_gap_up)}</td><td>#${v.rank}</td></tr>`;
+  const el = document.getElementById("regionPanel");
+  el.innerHTML = h + "</table>";
+  bindRows(el);
+}
+
+function regions() {
+  const names = [...new Set(V.map(v => v.region))];
+  const stats = names.map(n => { const R = V.filter(v => v.region === n);
+    return { n, R, lead: R[0], total: R.reduce((s, v) => s + (v.likes ?? 0), 0),
+      pace: R.reduce((s, v) => s + (pace(v) ?? 0), 0) }; }).sort((a, b) => b.total - a.total);
+  const fr = V.find(v => v.id === focus).region;
+  let h = `<tr><th>Region</th><th>Entries</th><th>Total likes</th><th>Likes/day</th><th>Leader</th><th>Leader likes</th><th>Lead over #2</th></tr>`;
+  for (const s of stats) h += `<tr data-region="${esc(s.n)}"${s.n === fr ? ' class="focus"' : ""} style="cursor:pointer">` +
+    `<td style="text-align:left">${esc(s.n)}</td><td>${s.R.length}</td><td>${n0(s.total)}</td><td>${n0(s.pace)}</td>` +
+    `<td style="text-align:left">${esc(s.lead.title.split(",")[0])}</td><td>${n0(s.lead.likes)}</td>` +
+    `<td>${s.R.length > 1 ? n0(s.lead.reg_lead) : "—"}</td></tr>`;
+  const t = document.getElementById("regions");
+  t.innerHTML = h;
+  t.querySelectorAll("tr[data-region]").forEach(tr => tr.onclick = () => {
+    focus = V.find(v => v.region === tr.dataset.region).id; render(); });
+}
+
+function bindRows(el) {
+  el.querySelectorAll("tr[data-id]").forEach(tr => tr.onclick = e => {
+    if (e.target.tagName !== "A") { focus = tr.dataset.id; render(); } });
+}
+
+const COLS = [
+  ["rank", "#"], ["title", "Video"], ["region", "Region"], ["reg_rank", "Region #"], ["likes", "Likes", 1], ["likes_d", "Δ likes"],
+  ["pace", "Likes/day", 1], ["projected", "Projected Dec 9", 1], ["gap_up", "Gap to next"],
+  ["bench", "% of 66k", 1], ["lpv", "Likes/view"], ["views", "Views"],
+];
+const val = (v, k) => k === "pace" ? pace(v) : k === "bench" ? v.likes / B : v[k];
+
+function table() {
+  const cols = COLS.filter(([k]) => k !== "likes_d" || D.hasRecent);
+  const max = Object.fromEntries(cols.map(([k]) => [k, Math.max(0, ...V.map(v => val(v, k) ?? 0))]));
+  const asc = k => k === "rank" || k === "gap_up" || k === "reg_rank";
+  const rows = [...V].filter(v => !regionOnly || v.region === V.find(o => o.id === focus).region)
+    .sort((a, b) => sortKey === "region" ? a.region.localeCompare(b.region) || a.reg_rank - b.reg_rank
+      : k_cmp(a, b, sortKey, asc(sortKey)));
+  let h = `<tr>${cols.map(([k, l]) => `<th class="sort" data-k="${k}">${l}${k === sortKey ? (asc(k) ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
+  for (const v of rows) {
+    h += `<tr data-id="${v.id}"${v.id === focus ? ' class="focus"' : ""}>` + cols.map(([k, , bar]) => {
+      if (k === "title") return `<td><a href="https://www.youtube.com/watch?v=${v.id}" target="_blank">${esc(v.title)}</a></td>`;
+      if (k === "region") return `<td style="text-align:left"><span class="tag">${esc(v.region)}</span></td>`;
+      const x = val(v, k);
+      const txt = k === "likes_d" ? sgn(x) : k === "bench" || k === "lpv" ? pct(x) : k === "reg_rank" ? `${x} / ${v.reg_size}` : n0(x);
+      const w = bar && x != null && max[k] ? Math.min(100, x / max[k] * 100) : 0;
+      return `<td>${txt}${bar ? `<div class="bar"><i style="width:${w}%"></i></div>` : ""}</td>`;
+    }).join("") + "</tr>";
+  }
+  const t = document.getElementById("all");
+  t.innerHTML = h;
+  t.querySelectorAll("th.sort").forEach(th => th.onclick = () => {
+    if (th.dataset.k !== "title") { sortKey = th.dataset.k; table(); } });
+  bindRows(t);
+}
+function k_cmp(a, b, k, asc) {
+  const x = val(a, k), y = val(b, k);
+  if (x == null) return 1; if (y == null) return -1;
+  return asc ? x - y : y - x;
+}
+
+const ro = document.getElementById("regionOnly");
+ro.onchange = () => { regionOnly = ro.checked; table(); };
+function render() {
+  pick.value = focus; summary(); regions(); table();
+  const h = "#v=" + encodeURIComponent(focus);
+  if (location.hash !== h) history.replaceState(null, "", h);
+}
+window.addEventListener("hashchange", () => { const id = hashFocus(); if (id && id !== focus) { focus = id; render(); } });
+render();
+
+</script></body></html>

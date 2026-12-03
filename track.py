@@ -1,0 +1,386 @@
+#!/usr/bin/env python3
+"""Snapshot YouTube playlist video stats and build a video-comparison dashboard.
+
+Usage:
+    export YOUTUBE_API_KEY=...          # YouTube Data API v3 key
+    python3 track.py                    # fetch snapshot + rebuild dashboard
+    python3 track.py --dashboard-only   # rebuild dashboard from existing snapshots
+    python3 track.py --focus VIDEO_ID   # preselect a video on the dashboard
+"""
+import argparse
+import html
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+PLAYLIST_ID = "PLXH3Ganl_qaQ"
+API = "https://www.googleapis.com/youtube/v3"
+ROOT = Path(__file__).resolve().parent
+SNAP_DIR = ROOT / "snapshots"
+DASHBOARD = ROOT / "index.html"  # served as the GitHub Pages home page
+METRICS = ("views", "likes", "comments")
+
+# 2026 Popular Vote: ranked on likes (YouTube likes + Facebook reactions).
+VOTE_START = datetime(2026, 11, 24, tzinfo=timezone.utc)
+VOTE_END = datetime(2026, 12, 10, tzinfo=timezone.utc)  # end of Dec 9 (UTC assumed)
+BENCHMARK = 66_000  # last year's top score, in likes
+
+
+def api_get(endpoint, **params):
+    params["key"] = os.environ["YOUTUBE_API_KEY"]
+    url = f"{API}/{endpoint}?{urllib.parse.urlencode(params)}"
+    try:
+        with urllib.request.urlopen(url, timeout=30) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        sys.exit(f"API error {e.code}: {e.read().decode()}")
+
+
+def fetch_playlist(playlist_id):
+    ids, token = [], None
+    while True:
+        params = {"part": "contentDetails", "playlistId": playlist_id, "maxResults": 50}
+        if token:
+            params["pageToken"] = token
+        data = api_get("playlistItems", **params)
+        ids += [i["contentDetails"]["videoId"] for i in data.get("items", [])]
+        token = data.get("nextPageToken")
+        if not token:
+            break
+
+    videos = {}
+    for n in range(0, len(ids), 50):
+        data = api_get("videos", part="snippet,statistics", id=",".join(ids[n:n + 50]))
+        for v in data.get("items", []):
+            s = v.get("statistics", {})
+            videos[v["id"]] = {
+                "title": v["snippet"]["title"],
+                "channel": v["snippet"].get("channelTitle", ""),
+                "published": v["snippet"].get("publishedAt", ""),
+                # likes/comments may be hidden or disabled -> None
+                "views": int(s["viewCount"]) if "viewCount" in s else None,
+                "likes": int(s["likeCount"]) if "likeCount" in s else None,
+                "comments": int(s["commentCount"]) if "commentCount" in s else None,
+            }
+    return videos
+
+
+def take_snapshot():
+    if not os.environ.get("YOUTUBE_API_KEY"):
+        sys.exit("Set YOUTUBE_API_KEY (YouTube Data API v3 key) first.")
+    now = datetime.now(timezone.utc)
+    snap = {"timestamp": now.isoformat(timespec="seconds"), "playlist_id": PLAYLIST_ID,
+            "videos": fetch_playlist(PLAYLIST_ID)}
+    SNAP_DIR.mkdir(exist_ok=True)
+    path = SNAP_DIR / f"{now.strftime('%Y%m%dT%H%M%SZ')}.json"
+    path.write_text(json.dumps(snap, indent=2))
+    print(f"Saved {len(snap['videos'])} videos -> {path.relative_to(ROOT)}")
+
+
+def load_snapshots():
+    return [json.loads(p.read_text()) for p in sorted(SNAP_DIR.glob("*.json"))]
+
+
+def days_between(a, b):
+    return max((b - a).total_seconds() / 86400, 0)
+
+
+def parse_ts(s):
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def parse_region(title):
+    """'Dora, Physics, Brazil, South/Central America Region: ...' -> 'South/Central America'."""
+    m = re.search(r",\s*([^,:]+?)\s+Region\s*:", title)
+    return m.group(1).strip() if m else None
+
+
+def rank_group(group, prefix, left):
+    """Set rank/gap fields (keys prefixed with `prefix`) within a likes-sorted group."""
+    lk = lambda r: r["likes"] or 0  # hidden likes count as 0
+    pj = lambda r: r["projected"] or 0
+    for i, r in enumerate(group):
+        r[prefix + "rank"] = i + 1
+        r[prefix + "size"] = len(group)
+        r[prefix + "gap_up"] = (lk(group[i - 1]) - lk(r)) if i else None
+        r[prefix + "gap_top"] = lk(group[0]) - lk(r)
+        r[prefix + "lead"] = (lk(r) - lk(group[1])) if i == 0 and len(group) > 1 else None
+        # likes/day needed from now to catch the group leader at the leader's current pace
+        r[prefix + "need_top"] = ((pj(group[0]) - lk(r)) / left if i and left > 0 else None)
+    for r in group:
+        r[prefix + "proj_rank"] = 1 + sum(pj(o) > pj(r) for o in group)
+
+
+def build_dashboard(snaps, focus=None):
+    if not snaps:
+        sys.exit("No snapshots yet - run without --dashboard-only first.")
+    latest, prev = snaps[-1], (snaps[-2] if len(snaps) > 1 else None)
+    now = parse_ts(latest["timestamp"])
+    left = days_between(now, VOTE_END)
+    gap_days = days_between(parse_ts(prev["timestamp"]), now) if prev else 0
+    pv = prev["videos"] if prev else {}
+
+    videos, skipped = [], []
+    for vid, v in latest["videos"].items():
+        likes, p = v["likes"], pv.get(vid, {})
+        start = max(VOTE_START, parse_ts(v["published"])) if v["published"] else VOTE_START
+        elapsed = days_between(start, now)
+        avg_pace = likes / elapsed if likes is not None and elapsed > 0 else None
+        recent = ((likes - p["likes"]) / gap_days
+                  if gap_days > 0 and likes is not None and p.get("likes") is not None else None)
+        pace = recent if recent is not None else avg_pace
+        region = parse_region(v["title"])
+        if region is None:  # e.g. the playlist intro video - not a contest entry
+            skipped.append(v["title"])
+            continue
+        videos.append({
+            "id": vid, "title": v["title"], "region": region,
+            "views": v["views"], "likes": likes,
+            "likes_d": (likes - p["likes"]) if recent is not None else None,
+            "avg_pace": avg_pace, "recent_pace": recent,
+            "projected": likes + pace * left if pace is not None else likes,
+            "lpv": likes / v["views"] if likes is not None and v["views"] else None,
+        })
+
+    videos.sort(key=lambda r: -(r["likes"] or 0))
+    rank_group(videos, "", left)
+    for reg in {r["region"] for r in videos}:
+        rank_group([r for r in videos if r["region"] == reg], "reg_", left)
+
+    if focus and not any(r["id"] == focus for r in videos):
+        print(f"Warning: --focus {focus} not an entry in the playlist; defaulting to likes leader.")
+        focus = None
+    data = {"videos": videos, "focus": focus or videos[0]["id"], "benchmark": BENCHMARK,
+            "daysLeft": left, "hasRecent": gap_days > 0,
+            "gapHours": round(gap_days * 24, 1)}
+    sub = (f'<a href="https://www.youtube.com/playlist?list={PLAYLIST_ID}">2026 Popular Vote playlist</a>'
+           f' · snapshot {latest["timestamp"]} · <b>{left:.1f} days left</b> (ends Dec 9)'
+           + (f" · recent pace from last {gap_days * 24:.1f} h" if prev else
+              " · run again later to get recent likes/day")
+           + (f' · excluded (no region in title): {html.escape("; ".join(skipped))}' if skipped else ""))
+    page = TEMPLATE.replace("__SUB__", sub).replace(
+        "__DATA__", json.dumps(data).replace("</", "<\\/"))
+    DASHBOARD.write_text(page)
+    print(f"Dashboard -> {DASHBOARD}")
+
+
+
+TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
+<title>Popular Vote Tracker</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
+<style>
+/* Water.css (dark) supplies the base look; these rules adapt the dashboard to it. */
+body{max-width:1280px}
+select{max-width:100%;margin-top:.3rem}
+.panel{background:var(--background-alt);border:1px solid #2c3a4a;border-radius:10px;padding:1rem 1.2rem;margin:1rem 0 2rem}
+.panel h2{margin:.2rem 0 .8rem;font-size:1.15rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:.8rem 1.5rem}
+.k{font-size:.75rem;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
+.v{font-size:1.35rem;font-weight:700;color:var(--text-bright)}
+.s{font-size:.85rem;color:var(--text-muted)}
+table{table-layout:auto}
+th,td{padding:.45rem .6rem;border-bottom:1px solid #2c3a4a;text-align:right;vertical-align:middle}
+th{color:var(--text-muted);font-size:.85rem}
+th:nth-child(2),td:nth-child(2){text-align:left}
+th.sort{cursor:pointer;user-select:none}th.sort:hover{color:var(--text-bright)}
+tr[data-id]:hover td{background:#26364a}
+tr[data-id]{cursor:pointer}tr.focus td,tr.focus:hover td{background:#3a3418;font-weight:600;color:var(--text-bright)}
+table.mini{margin-top:1rem}
+.tag{display:inline-block;background:#26364a;border-radius:4px;padding:0 .35rem;font-size:.8rem;color:#9fc6ee}
+.bar{height:6px;background:#2c3a4a;border-radius:3px;margin-top:3px}
+.bar i{display:block;height:100%;background:var(--links);border-radius:3px}
+tr.focus .bar i{background:var(--highlight)}
+.up{color:#4ade80}.down{color:#f87171}.muted{color:var(--text-muted)}
+.note{font-size:.85rem;color:var(--text-muted);max-width:60rem}
+</style></head><body>
+<h1>Popular Vote tracker: likes race</h1>
+<p class="muted">__SUB__</p>
+<label>Focus video: <select id="pick"></select></label>
+<div class="panel" id="summary"></div>
+<div class="panel" id="regionPanel"></div>
+<h2>Regions at a glance</h2>
+<table id="regions"></table>
+<h2>Leaderboard <span class="muted" style="font-size:.9rem">(click a column to sort, a row to focus)</span>
+ <label style="font-size:.9rem;font-weight:400;margin-left:1rem"><input type="checkbox" id="regionOnly"> focus video's region only</label></h2>
+<table id="all"></table>
+<p class="note">Score = YouTube likes + likes/reactions on the Facebook post. <b>This only tracks YouTube likes</b>,
+so actual standings may differ. Likes/day uses the change since the previous snapshot when there is one, otherwise
+the average since the video went live. "Projected" assumes that pace holds until Dec 9.
+Benchmark: last year's top score of 66,000+ likes.</p>
+<script>
+__JS__
+</script></body></html>"""
+
+
+JS = r"""
+const D = __DATA__;
+const V = D.videos, B = D.benchmark;
+let focus = D.focus, sortKey = "likes", regionOnly = false;
+// Focus video is kept in the URL hash (#v=VIDEO_ID) so a refresh or shared link keeps it.
+const hashFocus = () => { const id = new URLSearchParams(location.hash.slice(1)).get("v");
+  return D.videos.some(v => v.id === id) ? id : null; };
+focus = hashFocus() ?? focus;
+const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const n0 = x => x == null ? "—" : Math.round(x).toLocaleString();
+const pct = x => x == null ? "—" : (x * 100).toFixed(1) + "%";
+const sgn = x => x == null ? "—" : `<span class="${x > 0 ? "up" : x < 0 ? "down" : "muted"}">${x > 0 ? "+" : ""}${Math.round(x).toLocaleString()}</span>`;
+const pace = v => v.recent_pace ?? v.avg_pace;
+const rankBy = (k, v) => v[k] == null ? null : 1 + V.filter(o => o[k] != null && o[k] > v[k]).length;
+const median = k => { const a = V.map(v => v[k]).filter(x => x != null).sort((x, y) => x - y);
+  return !a.length ? null : a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2; };
+
+const pick = document.getElementById("pick");
+V.forEach(v => pick.add(new Option(`#${v.rank} · ${v.title.split(":")[0]}`, v.id)));
+pick.onchange = () => { focus = pick.value; render(); };
+
+const tile = (k, v, s = "") => `<div><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+
+function summary() {
+  const f = V.find(v => v.id === focus), top = V[0], p = pace(f), pr = rankBy("projected", f);
+  const paceRank = V.filter(v => pace(v) != null && pace(v) > p).length + 1;
+  let chase;
+  if (f.rank === 1) {
+    const second = V[1];
+    chase = tile("Lead over #2", sgn(f.likes - second.likes),
+      `#2 pace ${n0(pace(second))}/day vs yours ${n0(p)}/day`);
+  } else {
+    chase = tile("Gap to #" + (f.rank - 1), n0(f.gap_up), f.rank > 2 ? `Gap to #1: ${n0(f.gap_top)}` : "") +
+      tile("Needed to catch #1", f.need_top == null ? "—" : n0(f.need_top) + "/day",
+        `If #1 keeps ${n0(pace(top))}/day · you're at ${n0(p)}/day` +
+        (f.need_top && p ? ` (${(f.need_top / p).toFixed(1)}× your pace)` : ""));
+  }
+  document.getElementById("summary").innerHTML =
+    `<h2><a href="https://www.youtube.com/watch?v=${f.id}" target="_blank">${esc(f.title)}</a></h2><div class="grid">` +
+    tile("Likes rank", `#${f.rank} of ${V.length}`, `${n0(f.likes)} likes · median ${n0(median("likes"))}`) +
+    tile("Likes/day", n0(p), `pace rank #${paceRank} · ` +
+      (D.hasRecent ? `last ${D.gapHours} h` : "avg since launch") +
+      (f.likes_d != null ? ` (${sgn(f.likes_d)})` : "")) +
+    tile("Projected Dec 9", n0(f.projected), `projected rank #${pr} · ${D.daysLeft.toFixed(1)} days left`) +
+    chase +
+    tile("vs last year's top (66k)", pct(f.likes / B), `projected ${pct(f.projected / B)}`) +
+    tile("Likes per view", pct(f.lpv), `median ${pct(median("lpv"))} · ${n0(f.views)} views`) +
+    `</div>`;
+  regionPanel(f);
+}
+
+function regionPanel(f) {
+  const R = V.filter(v => v.region === f.region), lead = R[0], p = pace(f);
+  const pr = R.filter(v => pace(v) != null && pace(v) > p).length + 1;
+  const med = (() => { const a = R.map(v => v.likes ?? 0).sort((x, y) => x - y);
+    return a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2; })();
+  let chase;
+  if (R.length === 1) chase = tile("Region competition", "Only entry", "no other videos in this region");
+  else if (f.reg_rank === 1) chase = tile("Lead over regional #2", sgn(f.reg_lead),
+    `${esc(R[1].title.split(",")[0])} · ${n0(pace(R[1]))}/day vs yours ${n0(p)}/day`);
+  else chase = tile(`Gap to regional #${f.reg_rank - 1}`, n0(f.reg_gap_up),
+      f.reg_rank > 2 ? `Gap to regional #1: ${n0(f.reg_gap_top)}` : esc(lead.title.split(",")[0])) +
+    tile("Needed to lead region", f.reg_need_top == null ? "—" : n0(f.reg_need_top) + "/day",
+      `If ${esc(lead.title.split(",")[0])} keeps ${n0(pace(lead))}/day · you're at ${n0(p)}/day` +
+      (f.reg_need_top && p ? ` (${(f.reg_need_top / p).toFixed(1)}× your pace)` : ""));
+  let h = `<h2>Within ${esc(f.region)} <span class="muted" style="font-size:.9rem">(${R.length} entries)</span></h2><div class="grid">` +
+    tile("Region rank", `#${f.reg_rank} of ${R.length}`, `overall #${f.rank} of ${V.length}`) +
+    tile("Likes/day in region", n0(p), `pace rank #${pr} of ${R.length}`) +
+    tile("Projected region rank", `#${f.reg_proj_rank}`, `${n0(f.projected)} likes by Dec 9`) +
+    chase +
+    tile("Share of region likes", pct((f.likes ?? 0) / (R.reduce((s, v) => s + (v.likes ?? 0), 0) || 1)),
+      `region median ${n0(med)} likes`) + `</div>`;
+  h += `<table class="mini"><tr><th>#</th><th>Video</th><th>Likes</th>${D.hasRecent ? "<th>Δ likes</th>" : ""}` +
+    `<th>Likes/day</th><th>Projected Dec 9</th><th>Gap to next</th><th>Overall</th></tr>`;
+  const max = Math.max(1, ...R.map(v => v.likes ?? 0));
+  for (const v of R) h += `<tr data-id="${v.id}"${v.id === f.id ? ' class="focus"' : ""}><td>${v.reg_rank}</td>` +
+    `<td><a href="https://www.youtube.com/watch?v=${v.id}" target="_blank">${esc(v.title)}</a></td>` +
+    `<td>${n0(v.likes)}<div class="bar"><i style="width:${(v.likes ?? 0) / max * 100}%"></i></div></td>` +
+    (D.hasRecent ? `<td>${sgn(v.likes_d)}</td>` : "") +
+    `<td>${n0(pace(v))}</td><td>${n0(v.projected)}</td><td>${n0(v.reg_gap_up)}</td><td>#${v.rank}</td></tr>`;
+  const el = document.getElementById("regionPanel");
+  el.innerHTML = h + "</table>";
+  bindRows(el);
+}
+
+function regions() {
+  const names = [...new Set(V.map(v => v.region))];
+  const stats = names.map(n => { const R = V.filter(v => v.region === n);
+    return { n, R, lead: R[0], total: R.reduce((s, v) => s + (v.likes ?? 0), 0),
+      pace: R.reduce((s, v) => s + (pace(v) ?? 0), 0) }; }).sort((a, b) => b.total - a.total);
+  const fr = V.find(v => v.id === focus).region;
+  let h = `<tr><th>Region</th><th>Entries</th><th>Total likes</th><th>Likes/day</th><th>Leader</th><th>Leader likes</th><th>Lead over #2</th></tr>`;
+  for (const s of stats) h += `<tr data-region="${esc(s.n)}"${s.n === fr ? ' class="focus"' : ""} style="cursor:pointer">` +
+    `<td style="text-align:left">${esc(s.n)}</td><td>${s.R.length}</td><td>${n0(s.total)}</td><td>${n0(s.pace)}</td>` +
+    `<td style="text-align:left">${esc(s.lead.title.split(",")[0])}</td><td>${n0(s.lead.likes)}</td>` +
+    `<td>${s.R.length > 1 ? n0(s.lead.reg_lead) : "—"}</td></tr>`;
+  const t = document.getElementById("regions");
+  t.innerHTML = h;
+  t.querySelectorAll("tr[data-region]").forEach(tr => tr.onclick = () => {
+    focus = V.find(v => v.region === tr.dataset.region).id; render(); });
+}
+
+function bindRows(el) {
+  el.querySelectorAll("tr[data-id]").forEach(tr => tr.onclick = e => {
+    if (e.target.tagName !== "A") { focus = tr.dataset.id; render(); } });
+}
+
+const COLS = [
+  ["rank", "#"], ["title", "Video"], ["region", "Region"], ["reg_rank", "Region #"], ["likes", "Likes", 1], ["likes_d", "Δ likes"],
+  ["pace", "Likes/day", 1], ["projected", "Projected Dec 9", 1], ["gap_up", "Gap to next"],
+  ["bench", "% of 66k", 1], ["lpv", "Likes/view"], ["views", "Views"],
+];
+const val = (v, k) => k === "pace" ? pace(v) : k === "bench" ? v.likes / B : v[k];
+
+function table() {
+  const cols = COLS.filter(([k]) => k !== "likes_d" || D.hasRecent);
+  const max = Object.fromEntries(cols.map(([k]) => [k, Math.max(0, ...V.map(v => val(v, k) ?? 0))]));
+  const asc = k => k === "rank" || k === "gap_up" || k === "reg_rank";
+  const rows = [...V].filter(v => !regionOnly || v.region === V.find(o => o.id === focus).region)
+    .sort((a, b) => sortKey === "region" ? a.region.localeCompare(b.region) || a.reg_rank - b.reg_rank
+      : k_cmp(a, b, sortKey, asc(sortKey)));
+  let h = `<tr>${cols.map(([k, l]) => `<th class="sort" data-k="${k}">${l}${k === sortKey ? (asc(k) ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
+  for (const v of rows) {
+    h += `<tr data-id="${v.id}"${v.id === focus ? ' class="focus"' : ""}>` + cols.map(([k, , bar]) => {
+      if (k === "title") return `<td><a href="https://www.youtube.com/watch?v=${v.id}" target="_blank">${esc(v.title)}</a></td>`;
+      if (k === "region") return `<td style="text-align:left"><span class="tag">${esc(v.region)}</span></td>`;
+      const x = val(v, k);
+      const txt = k === "likes_d" ? sgn(x) : k === "bench" || k === "lpv" ? pct(x) : k === "reg_rank" ? `${x} / ${v.reg_size}` : n0(x);
+      const w = bar && x != null && max[k] ? Math.min(100, x / max[k] * 100) : 0;
+      return `<td>${txt}${bar ? `<div class="bar"><i style="width:${w}%"></i></div>` : ""}</td>`;
+    }).join("") + "</tr>";
+  }
+  const t = document.getElementById("all");
+  t.innerHTML = h;
+  t.querySelectorAll("th.sort").forEach(th => th.onclick = () => {
+    if (th.dataset.k !== "title") { sortKey = th.dataset.k; table(); } });
+  bindRows(t);
+}
+function k_cmp(a, b, k, asc) {
+  const x = val(a, k), y = val(b, k);
+  if (x == null) return 1; if (y == null) return -1;
+  return asc ? x - y : y - x;
+}
+
+const ro = document.getElementById("regionOnly");
+ro.onchange = () => { regionOnly = ro.checked; table(); };
+function render() {
+  pick.value = focus; summary(); regions(); table();
+  const h = "#v=" + encodeURIComponent(focus);
+  if (location.hash !== h) history.replaceState(null, "", h);
+}
+window.addEventListener("hashchange", () => { const id = hashFocus(); if (id && id !== focus) { focus = id; render(); } });
+render();
+"""
+TEMPLATE = TEMPLATE.replace("__JS__", JS)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dashboard-only", action="store_true")
+    ap.add_argument("--focus", metavar="VIDEO_ID", help="video preselected on the dashboard")
+    args = ap.parse_args()
+    if not args.dashboard_only:
+        take_snapshot()
+    build_dashboard(load_snapshots(), args.focus)
+
