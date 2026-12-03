@@ -194,7 +194,7 @@ function table() {
   let h = `<tr>${cols.map(([k, l]) => `<th class="sort" data-k="${k}">${l}${k === sortKey ? (asc(k) ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
   for (const v of rows) {
     h += `<tr data-id="${v.id}"${v.id === focus ? ' class="focus"' : ""}>` + cols.map(([k, , bar]) => {
-      if (k === "title") return `<td><a href="https://www.youtube.com/watch?v=${v.id}" target="_blank" title="${esc(v.title)}">${esc(short(v))}</a></td>`;
+      if (k === "title") return `<td title="${esc(v.title)}">${esc(short(v))}</td>`;
       if (k === "region") return `<td style="text-align:left"><span class="tag" data-region="${esc(v.region)}" title="Open ${esc(v.region)} table">${esc(v.region)}</span></td>`;
       const x = val(v, k);
       const txt = k === "likes_d" ? sgn(x) : k === "bench" || k === "lpv" ? pct(x) : k === "reg_rank" ? `${x} / ${v.reg_size}` : n0(x);
