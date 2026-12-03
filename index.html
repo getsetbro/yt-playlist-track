@@ -45,7 +45,6 @@ tr.focus .bar i{background:var(--highlight)}
 .tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 .2rem;padding-bottom:.6rem;border-bottom:1px solid #2c3a4a}
 .tabs button{padding:.35rem .8rem;margin:0;font-size:.85rem;border:1px solid #2c3a4a;background:var(--background)}
 .tabs button.on{background:var(--selection);border-color:var(--selection);color:#fff}
-#tableTitle button{font-size:.8rem;padding:.3rem .8rem;margin-left:.8rem;vertical-align:middle}
 .tag[data-region]{cursor:pointer}.tag[data-region]:hover{background:var(--selection);color:#fff}
 </style></head><body>
 <header><h1>Popular Vote tracker: likes race</h1>
@@ -165,14 +164,10 @@ function tabs() {
   el.innerHTML = [[null, "Leaderboard"], ...REGIONS.map(r => [r, r])].map(([r, l]) =>
     `<button data-r="${r == null ? "" : esc(r)}"${r === view ? ' class="on"' : ""}>${esc(l)}</button>`).join("");
   el.querySelectorAll("button").forEach(b => b.onclick = () => showRegion(b.dataset.r || null));
-  const hint = `<span class="muted" style="font-size:.9rem">(click a column to sort, a row to focus)</span>`;
-  const title = document.getElementById("tableTitle");
-  title.innerHTML = view
-    ? `${esc(view)} <span class="muted" style="font-size:.9rem">${V.filter(v => v.region === view).length} entries</span> ${hint}` +
-      `<button id="backBtn">← Back to leaderboard</button>`
-    : `Leaderboard ${hint}`;
-  const back = document.getElementById("backBtn");
-  if (back) back.onclick = () => showRegion(null);
+  // The "Leaderboard" tab is the way back from a region view.
+  document.getElementById("tableTitle").innerHTML = view
+    ? `${esc(view)} <span class="muted" style="font-size:.9rem">${V.filter(v => v.region === view).length} entries</span>`
+    : "Leaderboard";
 }
 
 function bindRows(el) {
