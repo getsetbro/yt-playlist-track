@@ -236,8 +236,6 @@ tr.focus .bar i{background:var(--highlight)}
 <aside class="side">
 <div class="panel" id="summary"></div>
 <div class="panel" id="regionPanel"></div>
-<h2>Regions at a glance <span class="muted" style="font-size:.8rem">(click to open)</span></h2>
-<table id="regions"></table>
 <p class="note">Score = YouTube likes + likes/reactions on the Facebook post. <b>This only tracks YouTube likes</b>,
 so actual standings may differ. Likes/day uses the change since the previous snapshot when there is one, otherwise
 the average since the video went live. "Projected" assumes that pace holds until Dec 9.
@@ -332,22 +330,6 @@ function regionPanel(f) {
   if (ob) ob.onclick = () => showRegion(f.region);
 }
 
-function regions() {
-  const names = [...new Set(V.map(v => v.region))];
-  const stats = names.map(n => { const R = V.filter(v => v.region === n);
-    return { n, R, lead: R[0], total: R.reduce((s, v) => s + (v.likes ?? 0), 0),
-      pace: R.reduce((s, v) => s + (pace(v) ?? 0), 0) }; }).sort((a, b) => b.total - a.total);
-  const fr = view ?? V.find(v => v.id === focus).region;
-  let h = `<tr><th>Region</th><th>Entries</th><th>Total likes</th><th>Likes/day</th><th>Leader</th><th>Leader likes</th><th>Lead over #2</th></tr>`;
-  for (const s of stats) h += `<tr data-region="${esc(s.n)}"${s.n === fr ? ' class="focus"' : ""} style="cursor:pointer">` +
-    `<td style="text-align:left">${esc(s.n)}</td><td>${s.R.length}</td><td>${n0(s.total)}</td><td>${n0(s.pace)}</td>` +
-    `<td style="text-align:left">${esc(s.lead.title.split(",")[0])}</td><td>${n0(s.lead.likes)}</td>` +
-    `<td>${s.R.length > 1 ? n0(s.lead.reg_lead) : "—"}</td></tr>`;
-  const t = document.getElementById("regions");
-  t.innerHTML = h;
-  t.querySelectorAll("tr[data-region]").forEach(tr => tr.onclick = () => showRegion(tr.dataset.region));
-}
-
 // Show a region's table in place of the leaderboard (null = back to the full leaderboard).
 // If the focus video is in another region, move focus to that region's leader so the panels match.
 function showRegion(r) {
@@ -422,7 +404,7 @@ function render() {
   // While a region table is open, follow the focus video if it moves to another region.
   const fr = V.find(v => v.id === focus).region;
   if (view && view !== fr) view = fr;
-  summary(); regions(); tabs(); table();
+  summary(); tabs(); table();
   const h = "#v=" + encodeURIComponent(focus) + (view ? "&r=" + encodeURIComponent(view) : "");
   if (location.hash !== h) history.replaceState(null, "", h);
 }
