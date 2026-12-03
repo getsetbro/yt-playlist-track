@@ -58,7 +58,6 @@ tr[data-id]{cursor:pointer}tr.focus td,tr.focus:hover td{background:#3a3418;font
   title="Drag to resize · double-click to reset"></div>
 <aside class="side">
 <div class="panel" id="summary"></div>
-<div class="panel" id="regionPanel"></div>
 <p class="note">Score = YouTube likes + likes/reactions on the Facebook post. <b>This only tracks YouTube likes</b>,
 so actual standings may differ. Likes/day is the change over the chosen pace window (1–5 days, top right); until
 snapshots cover that long it uses all snapshots so far, or the average since the video went live if there's only one.
@@ -126,31 +125,6 @@ function summary() {
     tile(`vs last year's top (${BL})`, pct(f.likes / B), `${D.daysLeft.toFixed(1)} days left`) +
     tile("Likes per view", pct(f.lpv), `median ${pct(median("lpv"))} · ${n0(f.views)} views`) +
     `</div>`;
-  regionPanel(f);
-}
-
-function regionPanel(f) {
-  const R = V.filter(v => v.region === f.region), lead = R[0], p = pace(f);
-  const pr = R.filter(v => pace(v) != null && pace(v) > p).length + 1;
-  const med = (() => { const a = R.map(v => v.likes ?? 0).sort((x, y) => x - y);
-    return a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2; })();
-  let chase = "";
-  if (R.length === 1) chase = tile("Region competition", "Only entry", "no other videos in this region");
-  else if (f.reg_rank === 1) chase = tile("Lead over regional #2", sgn(f.reg_lead),
-    `${esc(R[1].title.split(",")[0])} · ${n0(pace(R[1]))}/day vs yours ${n0(p)}/day`);
-  let h = `<h2>Within ${esc(f.region)} <span class="muted" style="font-size:.9rem">(${R.length} entries)</span></h2><div class="grid">` +
-    tile("Region rank", `#${f.reg_rank} of ${R.length}`, `overall #${f.rank} of ${V.length}` +
-      (f.reg_rank > 1 ? ` · leader ${esc(lead.title.split(",")[0])}` : "")) +
-    tile("Likes/day in region", n0(p), `pace rank #${pr} of ${R.length}`) +
-    chase +
-    tile("Share of region likes", pct((f.likes ?? 0) / (R.reduce((s, v) => s + (v.likes ?? 0), 0) || 1)),
-      `region median ${n0(med)} likes`) + `</div>`;
-  // The full region table lives in the main (75%) column; offer a shortcut instead of a cramped copy here.
-  if (view !== f.region) h += `<button id="openRegion">Open ${esc(f.region)} table →</button>`;
-  const el = document.getElementById("regionPanel");
-  el.innerHTML = h;
-  const ob = document.getElementById("openRegion");
-  if (ob) ob.onclick = () => showRegion(f.region);
 }
 
 // Show a region's table in place of the leaderboard (null = back to the full leaderboard).
