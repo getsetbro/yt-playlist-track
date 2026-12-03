@@ -248,7 +248,7 @@ JS = r"""
 const D = __DATA__;
 const V = D.videos, B = D.benchmark;
 let focus = D.focus, sortKey = "likes", view = null;  // view: null = full leaderboard, else a region name
-const REGIONS = [...new Set(D.videos.map(v => v.region))];
+const REGIONS = [...new Set(D.videos.map(v => v.region))].sort((a, b) => a.localeCompare(b));  // tabs: A→Z after "Leaderboard"
 // Focus video and table view are kept in the URL hash (#v=VIDEO_ID&r=REGION) so a refresh or shared link keeps them.
 const hashParams = () => new URLSearchParams(location.hash.slice(1));
 const hashFocus = () => { const id = hashParams().get("v");
