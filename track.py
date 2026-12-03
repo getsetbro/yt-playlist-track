@@ -117,8 +117,6 @@ def rank_group(group, prefix, left):
         r[prefix + "gap_up"] = (lk(group[i - 1]) - lk(r)) if i else None
         r[prefix + "gap_top"] = lk(group[0]) - lk(r)
         r[prefix + "lead"] = (lk(r) - lk(group[1])) if i == 0 and len(group) > 1 else None
-        # likes/day needed from now to catch the group leader at the leader's current pace
-        r[prefix + "need_top"] = ((pj(group[0]) - lk(r)) / left if i and left > 0 else None)
     for r in group:
         r[prefix + "proj_rank"] = 1 + sum(pj(o) > pj(r) for o in group)
 
@@ -348,7 +346,7 @@ const median = k => { const a = V.map(v => v[k]).filter(x => x != null).sort((x,
 const tile = (k, v, s = "") => `<div><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
 
 function summary() {
-  const f = V.find(v => v.id === focus), top = V[0], p = pace(f), pr = rankBy("projected", f);
+  const f = V.find(v => v.id === focus), p = pace(f), pr = rankBy("projected", f);
   const paceRank = V.filter(v => pace(v) != null && pace(v) > p).length + 1;
   let chase;
   if (f.rank === 1) {
@@ -356,10 +354,7 @@ function summary() {
     chase = tile("Lead over #2", sgn(f.likes - second.likes),
       `#2 pace ${n0(pace(second))}/day vs yours ${n0(p)}/day`);
   } else {
-    chase = tile("Gap to #" + (f.rank - 1), n0(f.gap_up), f.rank > 2 ? `Gap to #1: ${n0(f.gap_top)}` : "") +
-      tile("Needed to catch #1", f.need_top == null ? "—" : n0(f.need_top) + "/day",
-        `If #1 keeps ${n0(pace(top))}/day · you're at ${n0(p)}/day` +
-        (f.need_top && p ? ` (${(f.need_top / p).toFixed(1)}× your pace)` : ""));
+    chase = tile("Gap to #" + (f.rank - 1), n0(f.gap_up), f.rank > 2 ? `Gap to #1: ${n0(f.gap_top)}` : "");
   }
   document.getElementById("summary").innerHTML =
     `<h2><a href="https://www.youtube.com/watch?v=${f.id}" target="_blank">${esc(f.title)}</a></h2><div class="grid">` +
@@ -388,10 +383,7 @@ function regionPanel(f) {
   else if (f.reg_rank === 1) chase = tile("Lead over regional #2", sgn(f.reg_lead),
     `${esc(R[1].title.split(",")[0])} · ${n0(pace(R[1]))}/day vs yours ${n0(p)}/day`);
   else chase = tile(`Gap to regional #${f.reg_rank - 1}`, n0(f.reg_gap_up),
-      f.reg_rank > 2 ? `Gap to regional #1: ${n0(f.reg_gap_top)}` : esc(lead.title.split(",")[0])) +
-    tile("Needed to lead region", f.reg_need_top == null ? "—" : n0(f.reg_need_top) + "/day",
-      `If ${esc(lead.title.split(",")[0])} keeps ${n0(pace(lead))}/day · you're at ${n0(p)}/day` +
-      (f.reg_need_top && p ? ` (${(f.reg_need_top / p).toFixed(1)}× your pace)` : ""));
+      f.reg_rank > 2 ? `Gap to regional #1: ${n0(f.reg_gap_top)}` : esc(lead.title.split(",")[0]));
   let h = `<h2>Within ${esc(f.region)} <span class="muted" style="font-size:.9rem">(${R.length} entries)</span></h2><div class="grid">` +
     tile("Region rank", `#${f.reg_rank} of ${R.length}`, `overall #${f.rank} of ${V.length}`) +
     tile("Likes/day in region", n0(p), `pace rank #${pr} of ${R.length}`) +
