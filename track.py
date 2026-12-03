@@ -285,8 +285,6 @@ __JS__
 JS = r"""
 const D = __DATA__;
 const B = D.benchmark, WINDOWS = Object.keys(D.windows);
-// Short benchmark label derived from D.benchmark (compact form, e.g. "100k", "1.3M").
-const BL = Intl.NumberFormat("en", {notation: "compact", maximumFractionDigits: 1}).format(B).toLowerCase().replace(/m$/, "M");
 // Pace window (days): every per-video figure is precomputed per window; useWindow() swaps the active set into V / D.
 let V, win;
 const useWindow = w => { win = D.windows[w] ? w : D.defaultWindow; const s = D.windows[win];
@@ -338,7 +336,7 @@ function summary() {
     tile("Momentum", trendHtml(f), f.trend == null ? `needs snapshots spanning ${D.paceWindow} h`
       : `recent ${n0(f.recent_pace)}/day vs ${D.longLabel} ${n0(f.long_pace)}/day`) +
     lead +
-    tile(`vs last year's top (${BL})`, pct(f.likes / B), `${D.daysLeft.toFixed(1)} days left`) +
+    tile("vs last year's top", pct(f.likes / B), `${D.daysLeft.toFixed(1)} days left`) +
     tile("Likes per view", pct(f.lpv), `median ${pct(median("lpv"))} · ${n0(f.views)} views`) +
     `</div>`;
 }
@@ -382,7 +380,7 @@ function bindRows(el) {
 const COLS = [
   ["rank", "#"], ["title", "Video"], ["region", "Region"], ["reg_rank", "Region #"], ["likes", "Likes"], ["likes_d", "Pace"],
   ["pace", "Likes/day"], ["trend", "Trend"],
-  ["bench", `% of ${BL}`], ["lpv", "Likes/view"], ["views", "Views"],
+  ["bench", "% of last year's top"], ["lpv", "Likes/view"], ["views", "Views"],
 ];
 const val = (v, k) => k === "pace" ? pace(v) : k === "bench" ? v.likes / B : v[k];
 

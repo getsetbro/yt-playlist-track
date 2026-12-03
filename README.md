@@ -30,7 +30,7 @@ git add snapshots index.html && git commit -m "Snapshot" && git push
 
 - `python3 track.py --dashboard-only` rebuilds `index.html` from existing snapshots.
 - `python3 track.py --focus VIDEO_ID` sets the default focus video. Links can also use `#v=VIDEO_ID`.
-- `python3 track.py --benchmark LIKES` changes the likes target behind "% of …" and "vs last year's top"
-  (default `BENCHMARK` in `track.py`, last year's top score of 66,000). All labels are derived from this value.
+- `python3 track.py --benchmark LIKES` changes the likes target behind "% of last year's top" and "vs last year's top"
+  (default `BENCHMARK` in `track.py`, last year's top score). The number isn't shown on the page.
 
 Only YouTube likes are tracked. The official score also counts Facebook likes and reactions.
