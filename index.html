@@ -7,13 +7,18 @@
    Each column scrolls on its own so the page doesn't. */
 body{max-width:none;margin:0;padding:.8rem 1.5rem 0;height:100vh;box-sizing:border-box;display:flex;flex-direction:column}
 header h1{margin:0 0 .2rem;font-size:1.5rem}header p{margin:0 0 .6rem}
-.layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,7fr) minmax(320px,3fr);gap:1.5rem}
+.layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,var(--split,70%)) 1.2rem minmax(0,1fr)}
+/* Draggable divider between the table and the detail panel (see splitter() in JS). */
+.gutter{cursor:col-resize;position:relative;touch-action:none;outline:none}
+.gutter::before{content:"";position:absolute;top:0;bottom:.8rem;left:50%;width:2px;margin-left:-1px;background:#2c3a4a;border-radius:1px;transition:background .15s}
+.gutter:hover::before,.gutter:focus-visible::before,.gutter.drag::before{background:var(--links);width:4px;margin-left:-2px}
+body.dragging{cursor:col-resize;user-select:none}
 .side{overflow-y:auto;padding:.6rem .4rem 1rem 0}
 .main{display:flex;flex-direction:column;min-height:0}
 .tablewrap{flex:1;min-height:0;overflow:auto;border:1px solid #2c3a4a;border-radius:10px;margin-bottom:.8rem}
 .tablewrap table{margin:0}
 .tablewrap th{position:sticky;top:0;z-index:1;background:var(--background-alt)}
-@media (max-width:900px){body{height:auto}.layout{display:block}.side,.tablewrap{overflow:visible}}
+@media (max-width:900px){body{height:auto}.layout{display:block}.side,.tablewrap{overflow:visible}.gutter{display:none}}
 .panel{background:var(--background-alt);border:1px solid #2c3a4a;border-radius:10px;padding:.8rem 1rem;margin:.8rem 0}
 .panel h2{margin:.1rem 0 .7rem;font-size:1rem;line-height:1.3}
 .side h2{font-size:1rem}
@@ -53,6 +58,8 @@ tr.focus .bar i{background:var(--highlight)}
 <h2 id="tableTitle"></h2>
 <div class="tablewrap" id="tablewrap"><table id="all"></table></div>
 </main>
+<div class="gutter" id="gutter" role="separator" aria-orientation="vertical" tabindex="0"
+  title="Drag to resize · double-click to reset"></div>
 <aside class="side">
 <div class="panel" id="summary"></div>
 <div class="panel" id="regionPanel"></div>
@@ -246,6 +253,36 @@ window.addEventListener("hashchange", () => {
   const id = hashFocus(), r = hashView();
   if ((id && id !== focus) || r !== view) { focus = id ?? focus; view = r; render(); }
 });
+// Draggable divider: sets --split (left column width, % of the layout), remembered in localStorage.
+function splitter() {
+  const g = document.getElementById("gutter"), L = g && g.parentElement;
+  if (!g || !g.style || !L) return;  // not in a real browser (e.g. tests)
+  const KEY = "pv-split", DEF = 70, MIN = 30, MAX = 85;
+  const set = p => { p = Math.min(MAX, Math.max(MIN, p)); L.style.setProperty("--split", p + "%");
+    g.setAttribute("aria-valuenow", Math.round(p)); return p; };
+  let cur = set(parseFloat((() => { try { return localStorage.getItem(KEY); } catch { return null; } })()) || DEF);
+  const save = () => { try { localStorage.setItem(KEY, cur); } catch {} };
+  g.onpointerdown = e => {
+    e.preventDefault(); g.setPointerCapture(e.pointerId);
+    g.classList.add("drag"); document.body.classList.add("dragging");
+  };
+  g.onpointermove = e => {
+    if (!g.hasPointerCapture(e.pointerId)) return;
+    const r = L.getBoundingClientRect();
+    cur = set((e.clientX - r.left) / r.width * 100);
+  };
+  g.onpointerup = g.onpointercancel = e => {
+    if (!g.hasPointerCapture(e.pointerId)) return;
+    g.releasePointerCapture(e.pointerId);
+    g.classList.remove("drag"); document.body.classList.remove("dragging"); save();
+  };
+  g.ondblclick = () => { cur = set(DEF); save(); };
+  g.onkeydown = e => {
+    const d = {ArrowLeft: -2, ArrowRight: 2}[e.key];
+    if (d) { e.preventDefault(); cur = set(cur + d); save(); }
+  };
+}
+splitter();
 render();
 
 </script></body></html>
