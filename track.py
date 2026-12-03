@@ -31,6 +31,9 @@ VOTE_START = datetime(2026, 11, 24, tzinfo=timezone.utc)
 VOTE_END = datetime(2026, 12, 10, tzinfo=timezone.utc)  # end of Dec 9 (UTC assumed)
 BENCHMARK = 66_000  # last year's top score, in likes
 PACE_WINDOW_HOURS = 6  # "recent" likes/day compares against the newest snapshot at least this old
+LONG_WINDOW_HOURS = 24  # longer-term pace for momentum; falls back to the average since launch
+TREND_BAND = 0.15  # recent/long pace within ±15% counts as steady
+MAX_ACCEL = 2.0  # high end of the range: momentum can at most double the recent pace
 
 
 def api_get(endpoint, **params):
@@ -118,20 +121,43 @@ def rank_group(group, prefix, left):
         r[prefix + "proj_rank"] = 1 + sum(pj(o) > pj(r) for o in group)
 
 
-def pick_baseline(snaps):
-    """Snapshot to measure recent pace against: the newest one at least PACE_WINDOW_HOURS older than
-    the latest (smooths out frequent scheduled runs), else the oldest one, else None."""
+def pick_baseline(snaps, hours=PACE_WINDOW_HOURS, fallback=True):
+    """Snapshot to measure pace against: the newest one at least `hours` older than the latest
+    (smooths out frequent scheduled runs), else the oldest one if `fallback`, else None."""
     if len(snaps) < 2:
         return None
     now = parse_ts(snaps[-1]["timestamp"])
-    older = [s for s in snaps[:-1] if days_between(parse_ts(s["timestamp"]), now) * 24 >= PACE_WINDOW_HOURS]
-    return older[-1] if older else snaps[0]
+    older = [s for s in snaps[:-1] if days_between(parse_ts(s["timestamp"]), now) * 24 >= hours]
+    return older[-1] if older else (snaps[0] if fallback else None)
+
+
+def pace_since(v, base, now):
+    """Likes/day of video dict `v` (latest) since snapshot `base`, or None."""
+    if not base:
+        return None
+    d, b = days_between(parse_ts(base["timestamp"]), now), base["videos"].get
+    old = (b(v["_id"]) or {}).get("likes")
+    return (v["likes"] - old) / d if d > 0 and v["likes"] is not None and old is not None else None
+
+
+def momentum(likes, recent, long, left):
+    """Trend ratio (recent / long-term pace) and a low/high Dec 9 range.
+    Low: the slower of the two paces holds. High: the faster one holds, or - if speeding up -
+    the acceleration repeats once more (recent × ratio, capped at MAX_ACCEL × recent)."""
+    if likes is None or recent is None or long is None:
+        return None, None, None
+    ratio = recent / long if long > 0 else None
+    hi_pace = max(recent, long)
+    if ratio and ratio > 1:
+        hi_pace = recent * min(ratio, MAX_ACCEL)
+    return ratio, likes + min(recent, long) * left, likes + hi_pace * left
 
 
 def build_dashboard(snaps, focus=None):
     if not snaps:
         sys.exit("No snapshots yet - run without --dashboard-only first.")
     latest, prev = snaps[-1], pick_baseline(snaps)
+    long_base = pick_baseline(snaps, LONG_WINDOW_HOURS, fallback=False)
     now = parse_ts(latest["timestamp"])
     left = days_between(now, VOTE_END)
     gap_days = days_between(parse_ts(prev["timestamp"]), now) if prev else 0
@@ -146,6 +172,11 @@ def build_dashboard(snaps, focus=None):
         recent = ((likes - p["likes"]) / gap_days
                   if gap_days > 0 and likes is not None and p.get("likes") is not None else None)
         pace = recent if recent is not None else avg_pace
+        long_pace = pace_since({**v, "_id": vid}, long_base, now)
+        if long_pace is None:  # under 24 h of snapshots: compare against the average since launch
+            long_pace = avg_pace
+        trend, low, high = (momentum(likes, recent, long_pace, left)
+                            if gap_days * 24 >= PACE_WINDOW_HOURS else (None, None, None))
         region = parse_region(v["title"])
         if region is None:  # e.g. the playlist intro video - not a contest entry
             skipped.append(v["title"])
@@ -154,7 +185,8 @@ def build_dashboard(snaps, focus=None):
             "id": vid, "title": v["title"], "region": region,
             "views": v["views"], "likes": likes,
             "likes_d": (likes - p["likes"]) if recent is not None else None,
-            "avg_pace": avg_pace, "recent_pace": recent,
+            "avg_pace": avg_pace, "recent_pace": recent, "long_pace": long_pace,
+            "trend": trend, "proj_low": low, "proj_high": high,
             "projected": likes + pace * left if pace is not None else likes,
             "lpv": likes / v["views"] if likes is not None and v["views"] else None,
         })
@@ -167,13 +199,19 @@ def build_dashboard(snaps, focus=None):
     if focus and not any(r["id"] == focus for r in videos):
         print(f"Warning: --focus {focus} not an entry in the playlist; defaulting to likes leader.")
         focus = None
+    long_h = days_between(parse_ts(long_base["timestamp"]), now) * 24 if long_base else None
     data = {"videos": videos, "focus": focus or videos[0]["id"], "benchmark": BENCHMARK,
             "daysLeft": left, "hasRecent": gap_days > 0,
-            "gapHours": round(gap_days * 24, 1)}
+            "gapHours": round(gap_days * 24, 1),
+            "longLabel": f"last {long_h:.0f} h" if long_h else "avg since launch",
+            "trendBand": TREND_BAND, "paceWindow": PACE_WINDOW_HOURS,
+            "hasTrend": any(r["trend"] is not None for r in videos)}
     sub = (f'<a href="https://www.youtube.com/playlist?list={PLAYLIST_ID}">2026 Popular Vote playlist</a>'
            f' · snapshot {latest["timestamp"]} · <b>{left:.1f} days left</b> (ends Dec 9)'
            + (f" · recent pace from last {gap_days * 24:.1f} h" if prev else
               " · run again later to get recent likes/day")
+           + (f" · trend vs {data['longLabel']}" if data["hasTrend"] else
+              f" · trend/range appear once snapshots span {PACE_WINDOW_HOURS} h" if prev else "")
            + (f' · excluded (no region in title): {html.escape("; ".join(skipped))}' if skipped else ""))
     page = TEMPLATE.replace("__SUB__", sub).replace(
         "__DATA__", json.dumps(data).replace("</", "<\\/"))
@@ -272,6 +310,15 @@ const n0 = x => x == null ? "—" : Math.round(x).toLocaleString();
 const pct = x => x == null ? "—" : (x * 100).toFixed(1) + "%";
 const sgn = x => x == null ? "—" : `<span class="${x > 0 ? "up" : x < 0 ? "down" : "muted"}">${x > 0 ? "+" : ""}${Math.round(x).toLocaleString()}</span>`;
 const pace = v => v.recent_pace ?? v.avg_pace;
+// Momentum: recent pace vs longer-term pace. ↑ speeding up, ↓ slowing, → steady (within ±trendBand).
+const trendHtml = v => {
+  const t = v.trend; if (t == null) return `<span class="muted">—</span>`;
+  const d = t - 1, cls = d > D.trendBand ? "up" : d < -D.trendBand ? "down" : "muted";
+  const arrow = cls === "up" ? "↑" : cls === "down" ? "↓" : "→";
+  return `<span class="${cls}" title="recent ${n0(v.recent_pace)}/day vs ${D.longLabel} ${n0(v.long_pace)}/day">` +
+    `${arrow} ${d > 0 ? "+" : ""}${Math.round(d * 100)}%</span>`;
+};
+const range = v => v.proj_low == null ? "—" : `${n0(v.proj_low)}–${n0(v.proj_high)}`;
 // "Name, Field, Country, X Region: 2026 ..." -> "Name, Field, Country" (region has its own column/tab).
 const short = v => v.title.split(":")[0].replace(new RegExp(",\\s*" + v.region.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&") + "\\s+Region$"), "");
 const rankBy = (k, v) => v[k] == null ? null : 1 + V.filter(o => o[k] != null && o[k] > v[k]).length;
@@ -301,7 +348,10 @@ function summary() {
     tile("Likes/day", n0(p), `pace rank #${paceRank} · ` +
       (D.hasRecent ? `last ${D.gapHours} h` : "avg since launch") +
       (f.likes_d != null ? ` (${sgn(f.likes_d)})` : "")) +
-    tile("Projected Dec 9", n0(f.projected), `projected rank #${pr} · ${D.daysLeft.toFixed(1)} days left`) +
+    tile("Projected Dec 9", n0(f.projected), `projected rank #${pr} · ${D.daysLeft.toFixed(1)} days left` +
+      (f.proj_low != null ? `<br>range ${range(f)}` : "")) +
+    tile("Momentum", trendHtml(f), f.trend == null ? `needs snapshots spanning ${D.paceWindow} h`
+      : `recent ${n0(f.recent_pace)}/day vs ${D.longLabel} ${n0(f.long_pace)}/day`) +
     chase +
     tile("vs last year's top (66k)", pct(f.likes / B), `projected ${pct(f.projected / B)}`) +
     tile("Likes per view", pct(f.lpv), `median ${pct(median("lpv"))} · ${n0(f.views)} views`) +
@@ -366,14 +416,14 @@ function bindRows(el) {
 
 const COLS = [
   ["rank", "#"], ["title", "Video"], ["region", "Region"], ["reg_rank", "Region #"], ["likes", "Likes", 1], ["likes_d", "Δ likes"],
-  ["pace", "Likes/day", 1], ["projected", "Projected Dec 9", 1], ["gap_up", "Gap to next"],
-  ["bench", "% of 66k", 1], ["lpv", "Likes/view"], ["views", "Views"],
+  ["pace", "Likes/day", 1], ["trend", "Trend"], ["projected", "Projected Dec 9", 1], ["proj_low", "Range Dec 9"],
+  ["gap_up", "Gap to next"], ["bench", "% of 66k", 1], ["lpv", "Likes/view"], ["views", "Views"],
 ];
 const val = (v, k) => k === "pace" ? pace(v) : k === "bench" ? v.likes / B : v[k];
 
 function table() {
   // In a region view the Region column is redundant; Region # becomes the main rank.
-  const cols = COLS.filter(([k]) => (k !== "likes_d" || D.hasRecent) && !(view && k === "region"));
+  const cols = COLS.filter(([k]) => (k !== "likes_d" || D.hasRecent) && (!["trend", "proj_low"].includes(k) || D.hasTrend) && !(view && k === "region"));
   const max = Object.fromEntries(cols.map(([k]) => [k, Math.max(0, ...V.map(v => val(v, k) ?? 0))]));
   const asc = k => k === "rank" || k === "gap_up" || k === "reg_rank";
   const rows = [...V].filter(v => !view || v.region === view)
@@ -384,6 +434,8 @@ function table() {
     h += `<tr data-id="${v.id}"${v.id === focus ? ' class="focus"' : ""}>` + cols.map(([k, , bar]) => {
       if (k === "title") return `<td title="${esc(v.title)}">${esc(short(v))}</td>`;
       if (k === "region") return `<td style="text-align:left"><span class="tag" data-region="${esc(v.region)}" title="Open ${esc(v.region)} table">${esc(v.region)}</span></td>`;
+      if (k === "trend") return `<td style="white-space:nowrap">${trendHtml(v)}</td>`;
+      if (k === "proj_low") return `<td style="white-space:nowrap">${range(v)}</td>`;
       const x = val(v, k);
       const txt = k === "likes_d" ? sgn(x) : k === "bench" || k === "lpv" ? pct(x) : k === "reg_rank" ? `${x} / ${v.reg_size}` : n0(x);
       const w = bar && x != null && max[k] ? Math.min(100, x / max[k] * 100) : 0;
