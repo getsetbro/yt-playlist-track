@@ -44,6 +44,11 @@ of the title. Each snapshot reads TikTok with [yt-dlp](https://github.com/yt-dlp
 checking the newest `TIKTOK_SCAN` posts. This is unofficial: if TikTok blocks it or yt-dlp isn't installed, the
 snapshot is saved without TikTok data and the page keeps showing the last good one.
 
+**Missing TikTok entries.** All 30 entries are meant to be on TikTok, but TikTok's profile feed only lists some of the
+account's posts (175 of 193 when checked). `manual/tiktok.csv` lists every entry with `status` found/missing. For a
+missing one, paste its TikTok link (`https://www.tiktok.com/@breakthroughprize/video/<id>`) into `post_url`; each
+snapshot then reads that post directly and matches it by `youtube_id`, whatever its caption says.
+
 ## Facebook and Instagram pages
 
 `facebook.html` and `instagram.html` show each entry's likes on

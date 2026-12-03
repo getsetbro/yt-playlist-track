@@ -133,7 +133,29 @@ def fetch_tiktok():
             "likes": d.get("like_count"), "views": d.get("view_count"),
             "comments": d.get("comment_count"), "shares": d.get("repost_count"),
         }
-    print(f"TikTok: {len(posts)} posts" if posts else "TikTok: no posts fetched (blocked or changed?)")
+    # Posts the profile feed doesn't list: links pasted into manual/tiktok.csv, fetched one by one.
+    path = MANUAL_DIR / "tiktok.csv"
+    links = []
+    if path.exists():
+        with path.open(newline="") as f:
+            links = [r for r in csv.DictReader(f) if re.search(r"/video/\d+", r.get("post_url") or "")]
+    for r in links:
+        tid = re.search(r"/video/(\d+)", r["post_url"]).group(1)
+        if tid not in posts:
+            try:
+                line = subprocess.run(cmd + ["--skip-download", "-j", "--no-warnings", r["post_url"].strip()],
+                                      capture_output=True, text=True, timeout=120).stdout
+                d = json.loads(line.splitlines()[0])
+            except (subprocess.TimeoutExpired, OSError, ValueError, IndexError):
+                print(f"TikTok: couldn't read {r['post_url']}")
+                continue
+            posts[tid] = {"desc": d.get("description") or d.get("title") or "", "posted": d.get("timestamp"),
+                          "likes": d.get("like_count"), "views": d.get("view_count"),
+                          "comments": d.get("comment_count"), "shares": d.get("repost_count")}
+        if posts.get(tid) and r.get("youtube_id"):
+            posts[tid]["yt_id"] = r["youtube_id"]
+    print(f"TikTok: {len(posts)} posts ({len(links)} from manual/tiktok.csv)" if posts
+          else "TikTok: no posts fetched (blocked or changed?)")
     return posts
 
 
@@ -303,18 +325,20 @@ def build_tiktok(snaps):
     prev = pick_baseline(tsnaps, DEFAULT_WINDOW_DAYS * 24)
     gap = days_between(parse_ts(prev["timestamp"]), now) if prev else 0
     yt = {entry_key(v["title"]): (vid, v) for vid, v in snaps[-1]["videos"].items() if parse_region(v["title"])}
+    by_id = {vid: (vid, v) for vid, v in yt.values()}
     rows = []
     for tid, t in latest["tiktok"].items():
-        region = parse_region(t["desc"])
+        ytid, yv = by_id.get(t.get("yt_id")) or yt.get(entry_key(t["desc"]), (None, {}))
+        region = parse_region(t["desc"]) or (parse_region(yv["title"]) if ytid else None)
         if not region:  # announcements, ceremony clips, etc.
             continue
+        title = t["desc"].split(":")[0] if parse_region(t["desc"]) else yv["title"].split(":")[0]
         old = (prev["tiktok"].get(tid) or {}).get("likes") if prev else None
         d = t["likes"] - old if gap > 0 and t["likes"] is not None and old is not None else None
         start = max(VOTE_START.timestamp(), t["posted"] or 0)
         elapsed = (now.timestamp() - start) / 86400
-        ytid, yv = yt.get(entry_key(t["desc"]), (None, {}))
         rows.append({
-            "id": tid, "title": t["desc"].split(":")[0], "region": region,
+            "id": tid, "title": title, "region": region,
             "likes": t["likes"], "views": t["views"], "comments": t["comments"], "shares": t["shares"],
             "likes_d": d, "pace": d / gap if d is not None else
             (t["likes"] / elapsed if t["likes"] is not None and elapsed > 0 else None),
@@ -326,14 +350,38 @@ def build_tiktok(snaps):
     for i, r in enumerate(rows):
         r["rank"] = i + 1
     entries = sum(1 for v in snaps[-1]["videos"].values() if parse_region(v["title"]))
+    found = {r["yt_id"]: r["id"] for r in rows if r["yt_id"]}
+    missing = sorted(v["title"].split(":")[0] for vid, v in by_id.values() if vid not in found)
+    write_tiktok_links(by_id, found)
     sub = (f'<a href="{TIKTOK_URL}">@breakthroughprize on TikTok</a> · snapshot {latest["timestamp"]}'
-           f' · {len(rows)} of {entries} entries posted so far'
+           f' · {len(rows)} of {entries} entries found'
+           + (f' · not in the profile feed yet: {html.escape("; ".join(missing))}'
+              ' (paste their links into <code>manual/tiktok.csv</code>)' if missing else "")
            + (f" · pace over last {gap * 24:.1f} h" if gap > 0 else " · likes/day = average since posted")
            + ' · read with yt-dlp (unofficial; may break if TikTok changes its site)')
     data = {"rows": rows, "hasRecent": gap > 0}
     TIKTOK_PAGE.write_text(TIKTOK_TEMPLATE.replace("__NAV__", nav("tiktok")).replace("__SUB__", sub).replace(
         "__DATA__", json.dumps(data).replace("</", "<\\/")))
     print(f"TikTok page -> {TIKTOK_PAGE}")
+
+
+def write_tiktok_links(by_id, found):
+    """manual/tiktok.csv: one row per entry; post_url is pre-filled once found, blank ones are for pasting links."""
+    path = MANUAL_DIR / "tiktok.csv"
+    rows = {}
+    if path.exists():
+        with path.open(newline="") as f:
+            rows = {r["youtube_id"]: r for r in csv.DictReader(f) if r.get("youtube_id")}
+    for vid, v in by_id.values():
+        r = rows.setdefault(vid, {"youtube_id": vid, "entry": v["title"].split(":")[0], "post_url": ""})
+        r["status"] = "found" if vid in found else "missing"
+        if vid in found and not (r.get("post_url") or "").strip():
+            r["post_url"] = f"{TIKTOK_URL}/video/{found[vid]}"
+    MANUAL_DIR.mkdir(exist_ok=True)
+    with path.open("w", newline="") as f:
+        w = csv.DictWriter(f, ("youtube_id", "entry", "status", "post_url"), extrasaction="ignore")
+        w.writeheader()
+        w.writerows(sorted(rows.values(), key=lambda r: (r["status"] == "found", r["entry"])))
 
 
 def int_or_none(s):
