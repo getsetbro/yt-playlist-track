@@ -10,6 +10,7 @@ Usage:
 import argparse
 import csv
 import html
+import importlib.util
 import json
 import os
 import re
@@ -810,6 +811,7 @@ const n0 = x => x == null ? "—" : Math.round(x).toLocaleString();
 const pct = x => x == null ? "—" : (x * 100).toFixed(1) + "%";
 const short = r => r.title.replace(/,\\s*[^,]+\\s+Region$/, "");
 const PAGE = {youtube: "youtube.html", tiktok: "tiktok.html", facebook: "facebook.html", instagram: "instagram.html"};
+if (/[#&]v=/.test(location.hash)) location.replace("youtube.html" + location.hash);  // old index.html#v= links
 const COLS = [["rank", "#"], ["title", "Video"], ["region", "Region"], ["youtube", "YouTube"], ["tiktok", "TikTok"],
   ["facebook", "Facebook"], ["instagram", "Instagram"], ["total", "Total likes"], ["score", "YouTube + Facebook"],
   ["bench", "% of last year's top"], ["platforms", "Platforms"]];
