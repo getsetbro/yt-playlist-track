@@ -13,7 +13,8 @@ Each platform page shows only that platform's numbers. The home page adds them t
 | `index.html` | **All platforms**: each entry's YouTube, TikTok, Facebook and Instagram likes, total likes, YouTube + Facebook (the official score), % of last year's top, and how many platforms have data. Region tabs filter the table (`#r=<region>`). Missing numbers count as 0. |
 | `youtube.html` | YouTube likes race: leaderboard, region tabs, pace window, trend, and the detail panel |
 | `tiktok.html` | TikTok likes, pace, views, comments, shares |
-| `facebook.html` / `instagram.html` | Likes entered by hand from `manual/*.csv` |
+| `facebook.html` | Facebook likes entered by hand in `manual/facebook.csv` |
+| `instagram.html` | Instagram likes, read automatically from the reel links in `manual/instagram.csv` |
 
 All pages load the Water.css dark theme from a CDN, then `styles.css` (one hand-edited file; `track.py` doesn't
 write any CSS). `body.dash` styles the YouTube dashboard and `body.list` the single-table pages.
@@ -65,11 +66,16 @@ snapshot then reads that post directly and matches it by `youtube_id`, whatever 
 
 `facebook.html` and `instagram.html` show each entry's likes on
 [Breakthrough Prize on Facebook](https://www.facebook.com/BreakthroughPrize) /
-[@breakthrough on Instagram](https://www.instagram.com/breakthrough). Both sites need a login to read post stats,
-so the numbers are **entered by
-hand** in `manual/facebook.csv` and `manual/instagram.csv`. Every entry is already listed there; fill in:
+[@breakthrough on Instagram](https://www.instagram.com/breakthrough).
 
-- `likes`: Facebook likes + reactions, or Instagram likes (`1234` or `1,234`)
+**Instagram is read automatically.** The profile grid needs a login, but a single public reel doesn't, so each
+snapshot reads the reel in each row's `post_url` in `manual/instagram.csv` with yt-dlp (all 30 links are filled in,
+taken from the profile grid's HTML). These numbers replace any `likes` typed into the CSV. If Instagram blocks a run,
+the page keeps the last numbers it read. Instagram doesn't give view counts for these reels.
+
+**Facebook is entered by hand** in `manual/facebook.csv` (it needs a login to read). Every entry is already listed; fill in:
+
+- `likes`: Facebook likes + reactions (`1234` or `1,234`)
 - `post_url`: link to the post (optional; makes the name clickable)
 - `updated`: when you checked, e.g. `2026-12-04 14:00`
 

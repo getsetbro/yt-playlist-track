@@ -157,6 +157,31 @@ def fetch_tiktok():
     return posts
 
 
+def fetch_instagram():
+    """Likes of the reels linked in manual/instagram.csv (post_url), read one by one with yt-dlp.
+    Instagram's profile grid needs a login, but single public reels don't. Returns {youtube_id: stats}."""
+    cmd, path = ytdlp_cmd(), MANUAL_DIR / "instagram.csv"
+    if not cmd or not path.exists():
+        return {}
+    with path.open(newline="") as f:
+        links = [r for r in csv.DictReader(f)
+                 if r.get("youtube_id") and re.search(r"instagram\.com/(?:[^/]+/)?(?:reel|p)/[\w-]+", r.get("post_url") or "")]
+    posts = {}
+    for r in links:
+        try:
+            line = subprocess.run(cmd + ["--skip-download", "-j", "--no-warnings", r["post_url"].strip()],
+                                  capture_output=True, text=True, timeout=120).stdout
+            d = json.loads(line.splitlines()[0])
+        except (subprocess.TimeoutExpired, OSError, ValueError, IndexError):
+            print(f"Instagram: couldn't read {r['post_url']}")
+            continue
+        if d.get("like_count") is not None:
+            posts[r["youtube_id"]] = {"code": d.get("id"), "likes": d["like_count"],
+                                      "comments": d.get("comment_count"), "posted": d.get("timestamp")}
+    print(f"Instagram: {len(posts)} of {len(links)} linked reels read" if links else "Instagram: no reel links yet")
+    return posts
+
+
 def take_snapshot():
     if not os.environ.get("YOUTUBE_API_KEY"):
         sys.exit("Set YOUTUBE_API_KEY (YouTube Data API v3 key) first.")
@@ -167,6 +192,9 @@ def take_snapshot():
     tiktok = fetch_tiktok()
     if tiktok:  # left out when TikTok couldn't be read, so pace calculations skip this snapshot
         snap["tiktok"] = tiktok
+    instagram = fetch_instagram()
+    if instagram:
+        snap["instagram"] = instagram
     SNAP_DIR.mkdir(exist_ok=True)
     path = SNAP_DIR / f"{now.strftime('%Y%m%dT%H%M%SZ')}.json"
     path.write_text(json.dumps(snap, indent=2))
@@ -407,20 +435,26 @@ def build_manual(snaps, key):
             w = csv.DictWriter(f, MANUAL_COLS, extrasaction="ignore")
             w.writeheader()
             w.writerows(sorted(rows_in.values(), key=lambda r: r.get("entry", "")))
+    # Numbers read automatically (Instagram reels via yt-dlp) win over hand-entered ones.
+    auto_snap = next((s for s in reversed(snaps) if s.get(key)), None)
+    auto = auto_snap[key] if auto_snap else {}
     rows = []
     for vid, v in yt.items():
         r = rows_in.get(vid, {})
-        likes = int_or_none(r.get("likes"))
+        a = auto.get(vid)
+        likes = a["likes"] if a else int_or_none(r.get("likes"))
         rows.append({"id": vid, "title": v["title"].split(":")[0], "region": parse_region(v["title"]),
                      "likes": likes, "url": (r.get("post_url") or "").strip(),
-                     "updated": (r.get("updated") or "").strip()})
+                     "updated": auto_snap["timestamp"][:16].replace("T", " ") + " UTC" if a
+                     else (r.get("updated") or "").strip()})
     rows.sort(key=lambda r: (r["likes"] is None, -(r["likes"] or 0), r["title"]))
     for i, r in enumerate(rows):
         r["rank"] = i + 1
     filled = sum(r["likes"] is not None for r in rows)
-    sub = (f'<a href="{p["url"]}">{p["account"]}</a> · {filled} of {len(rows)} entries filled in'
-           f' · entered by hand in <code>manual/{key}.csv</code> ({p["name"]} needs a login to read automatically)'
-           )
+    how = (f"{len(auto)} read automatically from the reel links in <code>manual/{key}.csv</code>"
+           f" (snapshot {auto_snap['timestamp']}); add missing links there" if auto else
+           f"entered by hand in <code>manual/{key}.csv</code> ({p['name']} needs a login to read automatically)")
+    sub = f'<a href="{p["url"]}">{p["account"]}</a> · {filled} of {len(rows)} entries · {how}'
     data = {"rows": rows, "metric": p["metric"], "name": p["name"]}
     page = (MANUAL_TEMPLATE.replace("__NAV__", nav(key)).replace("__NAME__", p["name"])
             .replace("__SUB__", sub).replace("__DATA__", json.dumps(data).replace("</", "<\\/")))
