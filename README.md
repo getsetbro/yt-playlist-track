@@ -1,13 +1,24 @@
 # yt-playlist-track
 
-Tracks the YouTube likes race for the
-[2026 Breakthrough Junior Challenge Popular Vote playlist](https://www.youtube.com/playlist?list=PLXH3Ganl_qaQ)
-and publishes a dashboard to GitHub Pages: **https://getsetbro.github.io/yt-playlist-track/**
+Tracks likes for the 30 entries in the
+[2026 Breakthrough Junior Challenge Popular Vote](https://www.youtube.com/playlist?list=PLXH3Ganl_qaQ)
+on YouTube, TikTok, Facebook and Instagram, published to GitHub Pages: **https://getsetbro.github.io/yt-playlist-track/**
+
+## Pages
+
+Each platform page shows only that platform's numbers. The home page adds them together.
+
+| Page | Shows |
+| --- | --- |
+| `index.html` | **All platforms**: each entry's YouTube, TikTok, Facebook and Instagram likes, total likes, YouTube + Facebook (the official score), % of last year's top, and how many platforms have data. Region tabs filter the table (`#r=<region>`). Missing numbers count as 0. |
+| `youtube.html` | YouTube likes race: leaderboard, region tabs, pace window, trend, and the detail panel |
+| `tiktok.html` | TikTok likes, pace, views, comments, shares |
+| `facebook.html` / `instagram.html` | Likes entered by hand from `manual/*.csv` |
 
 ## Automatic updates
 
 `.github/workflows/snapshot.yml` runs every 30 minutes until voting closes (Dec 9). Each run takes a snapshot,
-rebuilds `index.html` and commits both, which redeploys Pages. It reads the API key from the repo secret
+rebuilds all the pages and commits them, which redeploys Pages. It reads the API key from the repo secret
 `YOUTUBE_API_KEY`. To run it right away, use **Actions → Snapshot → Run workflow**. Each run uses about 2 of the
 10,000 daily API quota units.
 
@@ -24,22 +35,20 @@ the average since launch until that much history exists. ↑/↓ means more than
 ```sh
 git pull                     # get the snapshots the workflow committed
 export YOUTUBE_API_KEY=...   # YouTube Data API v3 key (never commit it)
-python3 track.py             # saves snapshots/<timestamp>.json and rebuilds index.html
-git add snapshots index.html && git commit -m "Snapshot" && git push
+python3 track.py             # saves snapshots/<timestamp>.json and rebuilds all pages
+git add snapshots manual *.html && git commit -m "Snapshot" && git push
 ```
 
-- `python3 track.py --dashboard-only` rebuilds `index.html` from existing snapshots.
-- `python3 track.py --focus VIDEO_ID` sets the default focus video. Links can also use `#v=VIDEO_ID`.
+- `python3 track.py --dashboard-only` rebuilds the pages from existing snapshots.
+- `python3 track.py --focus VIDEO_ID` sets the default focus video on `youtube.html`. Links can also use `#v=VIDEO_ID`.
 - `python3 track.py --benchmark LIKES` changes the likes target behind "% of last year's top" and "vs last year's top"
   (default `BENCHMARK` in `track.py`, last year's top score). The number isn't shown on the page.
 
-Only YouTube likes are tracked on the main dashboard. The official score also counts Facebook, Instagram and TikTok.
-
 ## TikTok page
 
-`tiktok.html` (linked at the top of the dashboard) lists the contest entries posted on
-[@breakthroughprize](https://www.tiktok.com/@breakthroughprize): TikTok likes, pace, views, comments, shares, and
-the same entry's YouTube likes plus a TikTok + YouTube total. Entries are matched by the "Name, Field, Country" part
+`tiktok.html` lists the contest entries posted on
+[@breakthroughprize](https://www.tiktok.com/@breakthroughprize): TikTok likes, pace, views, comments and shares.
+Entries are matched to the YouTube list by the "Name, Field, Country" part
 of the title. Each snapshot reads TikTok with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (`pip install yt-dlp`),
 checking the newest `TIKTOK_SCAN` posts. This is unofficial: if TikTok blocks it or yt-dlp isn't installed, the
 snapshot is saved without TikTok data and the page keeps showing the last good one.
@@ -53,8 +62,8 @@ snapshot then reads that post directly and matches it by `youtube_id`, whatever 
 
 `facebook.html` and `instagram.html` show each entry's likes on
 [Breakthrough Prize on Facebook](https://www.facebook.com/BreakthroughPrize) /
-[@breakthrough on Instagram](https://www.instagram.com/breakthrough) next to its YouTube likes, plus a combined total.
-YouTube + Facebook is the official score. Both sites need a login to read post stats, so the numbers are **entered by
+[@breakthrough on Instagram](https://www.instagram.com/breakthrough). Both sites need a login to read post stats,
+so the numbers are **entered by
 hand** in `manual/facebook.csv` and `manual/instagram.csv`. Every entry is already listed there; fill in:
 
 - `likes`: Facebook likes + reactions, or Instagram likes (`1234` or `1,234`)
