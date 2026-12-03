@@ -209,7 +209,7 @@ def build_dashboard(snaps, focus=None, benchmark=BENCHMARK):
            + (f" · snapshots cover {span_h:.1f} h" if len(snaps) > 1 else
               " · run again later to get recent likes/day")
            + (f' · excluded (no region in title): {html.escape("; ".join(skipped))}' if skipped else ""))
-    page = TEMPLATE.replace("__SUB__", sub).replace("__BENCH__", f"{benchmark:,}").replace(
+    page = TEMPLATE.replace("__SUB__", sub).replace(
         "__DATA__", json.dumps(data).replace("</", "<\\/"))
     DASHBOARD.write_text(page)
     print(f"Dashboard -> {DASHBOARD}")
@@ -254,7 +254,6 @@ tr[data-id]:hover td{background:#26364a}
 tr[data-id]{cursor:pointer}tr.focus td,tr.focus:hover td{background:#3a3418;font-weight:600;color:var(--text-bright)}
 .tag{display:inline-block;background:#26364a;border-radius:4px;padding:0 .35rem;font-size:.8rem;color:#9fc6ee}
 .up{color:#4ade80}.down{color:#f87171}.muted{color:var(--text-muted)}
-.note{font-size:.85rem;color:var(--text-muted);max-width:60rem}
 .panel button{font-size:.8rem;padding:.3rem .8rem;margin:.8rem 0 0}
 #tableTitle{margin:.6rem 0;font-size:1.15rem}
 .tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:0}
@@ -276,11 +275,6 @@ tr[data-id]{cursor:pointer}tr.focus td,tr.focus:hover td{background:#3a3418;font
   title="Drag to resize · double-click to reset"></div>
 <aside class="side">
 <div class="panel" id="summary"></div>
-<p class="note">Score = YouTube likes + likes/reactions on the Facebook post. <b>This only tracks YouTube likes</b>,
-so actual standings may differ. Likes/day is the change over the chosen pace window (1–5 days, top right); until
-snapshots cover that long it uses all snapshots so far, or the average since the video went live if there's only one.
-Trend compares it with a window twice as long.
-Benchmark: last year's top score of __BENCH__+ likes.</p>
 </aside>
 </div>
 <script>
