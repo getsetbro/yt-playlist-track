@@ -21,6 +21,7 @@ footer.split .info{margin:0;font-size:.8rem;text-align:right;max-width:70%}
 th,td{padding:.3rem .55rem;border-bottom:1px solid #2c3a4a;text-align:right;vertical-align:middle}
 th{color:var(--text-muted);font-size:.85rem}
 th.l,td.l{text-align:left;white-space:nowrap}  /* text columns: name, field, country, region */
+.tablewrap td:not(.l){font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace;font-variant-numeric:tabular-nums}
 th.sort{cursor:pointer;user-select:none}
 th.sort:hover{color:var(--text-bright)}
 td.total{font-weight:700;color:var(--text-bright)}
