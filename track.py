@@ -381,6 +381,7 @@ def window_metrics(snaps, days):
     prev = pick_baseline(full, days * 24, fallback=False)
     long_base = pick_baseline(full, days * 48, fallback=False)  # 2N days for momentum
     gap_days = days_between(parse_ts(prev["timestamp"]), now) if prev else 0
+    coverage_hours = days_between(parse_ts(full[0]["timestamp"]), now) * 24
     pv = prev["videos"] if prev else {}
 
     videos, skipped = [], []
@@ -421,6 +422,7 @@ def window_metrics(snaps, days):
         rank_group([r for r in videos if r["region"] == reg], "reg_")
     long_h = days_between(parse_ts(long_base["timestamp"]), now) * 24 if long_base else None
     return {"videos": videos, "hasRecent": gap_days > 0, "gapHours": round(gap_days * 24, 1),
+            "coverageHours": round(coverage_hours, 1),
             "longLabel": f"last {long_h:.0f} h" if long_h else "avg since launch",
             "hasTrend": any(r["trend"] is not None for r in videos)}, skipped
 
@@ -704,7 +706,8 @@ const WINDOWS = Object.keys(D.windows);
 let V, win;
 const useWindow = w => { win = D.windows[w] ? w : D.defaultWindow; const s = D.windows[win];
   V = s.videos; Object.assign(D, {hasRecent: s.hasRecent, gapHours: s.gapHours, longLabel: s.longLabel,
-    hasTrend: s.hasTrend, paceWindow: D.minSpan}); };
+    hasTrend: s.hasTrend, coverageHours: s.coverageHours,
+    paceWindow: Math.max(Number(win) * 24, D.minSpan)}); };
 useWindow(new URLSearchParams(location.hash.slice(1)).get("w") ?? D.defaultWindow);
 D.videos = V;
 let focus = D.focus, sortKey = "likes", view = null;  // view: null = full leaderboard, else a region name
@@ -750,8 +753,11 @@ function summary() {
       (D.hasRecent ? `last ${D.gapHours} h` : "avg since voting opened") +
       (f.likes_d != null ? ` (${sgn(f.likes_d)})` : "")) +
     tile("Pace rank", p == null ? "—" : `#${paceRank} of ${paces.length}`, "by likes/day") +
-    tile("Momentum", trendHtml(f), f.trend == null ? `needs snapshots spanning ${D.paceWindow} h`
-      : `recent ${n0(f.recent_pace)}/day vs ${D.longLabel} ${n0(f.long_pace)}/day`) +
+    tile("Momentum", trendHtml(f), f.trend != null
+      ? `recent ${n0(f.recent_pace)}/day vs ${D.longLabel} ${n0(f.long_pace)}/day`
+      : !D.hasRecent || D.gapHours < D.minSpan
+        ? `needs ${D.paceWindow} h of all-platform snapshots · ${D.coverageHours} h available`
+        : "needs valid recent pace and positive longer-term pace") +
     tile("By platform", n0(f.likes), Object.entries(PLAT).map(([k, [name, href]]) =>
       `<a href="${href}">${name}</a> ${f[k] == null ? "—" : n0(f[k])}`).join("<br>")) +
     tile("YouTube likes per view", pct(f.lpv), `${n0(f.views)} views`) +
