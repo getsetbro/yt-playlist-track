@@ -8,7 +8,6 @@ Usage:
     python3 track.py --focus VIDEO_ID   # preselect a video on the dashboard
 """
 import argparse
-import csv
 import html
 import importlib.util
 import json
@@ -38,10 +37,9 @@ TIKTOK_PLAYLIST_ID = "7711754959685520148"  # "2026 Breakthrough Junior" playlis
 TIKTOK_PLAYLIST_URL = f"{TIKTOK_URL}/playlist/2026%20Breakthrough%20Junior-{TIKTOK_PLAYLIST_ID}"
 TIKTOK_PAGE = ROOT / "tiktok.html"
 TIKTOK_SCAN = 100  # newest TikTok posts to check each run
-# Facebook and Instagram need a login to read, so their numbers come from hand-edited CSVs.
-MANUAL_DIR = ROOT / "manual"
-MANUAL_COLS = ("youtube_id", "entry", "likes", "post_url", "updated")
-MANUAL = {
+# Post URLs keyed by YouTube video ID; all counts come from snapshots.
+POSTS_FILE = ROOT / "posts.json"
+REEL_PLATFORMS = {
     "facebook": {"name": "Facebook", "account": "Breakthrough Prize on Facebook",
                  "url": "https://www.facebook.com/BreakthroughPrize", "metric": "Facebook reactions"},
     "instagram": {"name": "Instagram", "account": "@breakthrough on Instagram",
@@ -134,10 +132,27 @@ def fetch_tiktok_playlist():
     return posts
 
 
+def load_post_links():
+    """{youtube_id: {platform: post_url}}; no counts or duplicated entry metadata."""
+    return json.loads(POSTS_FILE.read_text()) if POSTS_FILE.exists() else {}
+
+
+def linked_posts(platform):
+    """Link records shared by the platform fetchers."""
+    return [{"youtube_id": vid, "post_url": url.strip()}
+            for vid, links in load_post_links().items()
+            if (url := links.get(platform)) and re.match(r"https?://", url.strip())]
+
+
 def fetch_tiktok():
     """Public stats of the contest's TikTok posts: the contest playlist first, then (via yt-dlp) the
-    profile feed and any links in manual/tiktok.csv for anything the playlist missed. Returns {} if unavailable."""
+    profile feed and links in posts.json for anything the playlist missed. Returns {} if unavailable."""
     posts = fetch_tiktok_playlist()
+    links = [r for r in linked_posts("tiktok") if re.search(r"/video/\d+", r["post_url"])]
+    for r in links:
+        tid = re.search(r"/video/(\d+)", r["post_url"]).group(1)
+        if tid in posts:
+            posts[tid]["yt_id"] = r["youtube_id"]
     cmd = ytdlp_cmd()
     if not cmd:
         if not posts:
@@ -164,12 +179,7 @@ def fetch_tiktok():
             "likes": d.get("like_count"), "views": d.get("view_count"),
             "comments": d.get("comment_count"), "shares": d.get("repost_count"),
         })
-    # Posts the profile feed doesn't list: links pasted into manual/tiktok.csv, fetched one by one.
-    path = MANUAL_DIR / "tiktok.csv"
-    links = []
-    if path.exists():
-        with path.open(newline="") as f:
-            links = [r for r in csv.DictReader(f) if re.search(r"/video/\d+", r.get("post_url") or "")]
+    # Posts the profile feed doesn't list: configured links fetched one by one.
     for r in links:
         tid = re.search(r"/video/(\d+)", r["post_url"]).group(1)
         if tid not in posts:
@@ -185,20 +195,19 @@ def fetch_tiktok():
                           "comments": d.get("comment_count"), "shares": d.get("repost_count")}
         if posts.get(tid) and r.get("youtube_id"):
             posts[tid]["yt_id"] = r["youtube_id"]
-    print(f"TikTok: {len(posts)} posts ({len(links)} from manual/tiktok.csv)" if posts
+    print(f"TikTok: {len(posts)} posts ({len(links)} from posts.json)" if posts
           else "TikTok: no posts fetched (blocked or changed?)")
     return posts
 
 
 def fetch_instagram():
-    """Likes of the reels linked in manual/instagram.csv (post_url), read one by one with yt-dlp.
+    """Likes of reels linked in posts.json, read one by one with yt-dlp.
     Instagram's profile grid needs a login, but single public reels don't. Returns {youtube_id: stats}."""
-    cmd, path = ytdlp_cmd(), MANUAL_DIR / "instagram.csv"
-    if not cmd or not path.exists():
+    cmd = ytdlp_cmd()
+    if not cmd:
         return {}
-    with path.open(newline="") as f:
-        links = [r for r in csv.DictReader(f)
-                 if r.get("youtube_id") and re.search(r"instagram\.com/(?:[^/]+/)?(?:reel|p)/[\w-]+", r.get("post_url") or "")]
+    links = [r for r in linked_posts("instagram")
+             if re.search(r"instagram\.com/(?:[^/]+/)?(?:reel|p)/[\w-]+", r["post_url"])]
     posts = {}
     for r in links:
         try:
@@ -239,15 +248,14 @@ def fb_exact_stats(pages_dir, video_id):
 
 
 def fetch_facebook():
-    """Reactions of the reels linked in manual/facebook.csv, read one by one with yt-dlp.
+    """Reactions of reels linked in posts.json, read one by one with yt-dlp.
     Exact counts come from the saved reel page; if that format changes, falls back to the reel title
     ('2.6K views · 119 reactions | ...'), which is rounded and leaves small counts out."""
-    cmd, path = ytdlp_cmd(), MANUAL_DIR / "facebook.csv"
-    if not cmd or not path.exists():
+    cmd = ytdlp_cmd()
+    if not cmd:
         return {}
-    with path.open(newline="") as f:
-        links = [r for r in csv.DictReader(f)
-                 if r.get("youtube_id") and re.search(r"facebook\.com/(?:reel|watch|[^/]+/videos)/?", r.get("post_url") or "")]
+    links = [r for r in linked_posts("facebook")
+             if re.search(r"facebook\.com/(?:reel|watch|[^/]+/videos)/?", r["post_url"])]
     posts = {}
     for r in links:
         with tempfile.TemporaryDirectory() as tmp:
@@ -431,7 +439,8 @@ def combined_snaps(snaps, latest_likes):
     """Snapshots rewritten so each video's 'likes' is its total across all four platforms.
     A platform missing from a snapshot (couldn't be read) keeps its last known count, so pace isn't skewed.
     latest_likes = {platform: {youtube_id: likes}} from the page builders; it fills in the newest snapshot
-    (including hand-entered CSV numbers). Per-platform likes stay on each video as 'youtube', 'tiktok', ..."""
+    with the page builders' latest known snapshot counts. Per-platform likes stay on each video
+    as 'youtube', 'tiktok', ..."""
     out, last, first, per_snap = [], {k: {} for k in PLATFORMS}, {k: {} for k in PLATFORMS}, []
     for i, s in enumerate(snaps):
         cur = {"youtube": {vid: v["likes"] for vid, v in s["videos"].items()}}
@@ -466,18 +475,13 @@ def combined_snaps(snaps, latest_likes):
 
 def post_urls(snaps):
     """{youtube_id: {platform: link to that entry's post}} for the dashboard's per-platform numbers.
-    YouTube from the video id; TikTok/Facebook/Instagram from post_url in manual/<platform>.csv."""
+    YouTube from the video id; other platforms from posts.json."""
     urls = {vid: {"youtube": f"https://www.youtube.com/watch?v={vid}"}
             for vid, v in snaps[-1]["videos"].items() if parse_region(v["title"])}
-    for key in ("tiktok", *MANUAL):
-        path = MANUAL_DIR / f"{key}.csv"
-        if not path.exists():
-            continue
-        with path.open(newline="") as f:
-            for r in csv.DictReader(f):
-                u = (r.get("post_url") or "").strip()
-                if r.get("youtube_id") in urls and re.match(r"https?://", u):
-                    urls[r["youtube_id"]][key] = u
+    for key in PLATFORMS[1:]:
+        for r in linked_posts(key):
+            if r["youtube_id"] in urls:
+                urls[r["youtube_id"]][key] = r["post_url"]
     return urls
 
 
@@ -487,8 +491,8 @@ def build_dashboard(snaps, focus=None):
     if not snaps:
         sys.exit("No snapshots yet - run without --dashboard-only first.")
     likes = {"youtube": build_youtube(snaps), "tiktok": build_tiktok(snaps)}
-    for key in MANUAL:
-        likes[key] = build_manual(snaps, key)
+    for key in REEL_PLATFORMS:
+        likes[key] = build_reels(snaps, key)
     snaps = combined_snaps(snaps, likes)
     latest = snaps[-1]
     now = parse_ts(latest["timestamp"])
@@ -588,7 +592,7 @@ def build_tiktok(snaps):
     for i, r in enumerate(rows):
         r["rank"] = i + 1
     found = {r["yt_id"]: r["id"] for r in rows if r["yt_id"]}
-    write_tiktok_links(by_id, found)
+    write_tiktok_links(found)
     sub = platform_sub(TIKTOK_PLAYLIST_URL, "2026 Breakthrough Junior playlist on TikTok", latest["timestamp"])
     data = {"rows": rows, "hasRecent": gap > 0}
     TIKTOK_PAGE.write_text(TIKTOK_TEMPLATE.replace("__NAV__", nav("tiktok")).replace("__SUB__", sub).replace(
@@ -597,68 +601,40 @@ def build_tiktok(snaps):
     return {r["yt_id"]: r["likes"] for r in rows if r["yt_id"]}
 
 
-def write_tiktok_links(by_id, found):
-    """manual/tiktok.csv: one row per entry; post_url is pre-filled once found, blank ones are for pasting links."""
-    path = MANUAL_DIR / "tiktok.csv"
-    rows = {}
-    if path.exists():
-        with path.open(newline="") as f:
-            rows = {r["youtube_id"]: r for r in csv.DictReader(f) if r.get("youtube_id")}
-    for vid, v in by_id.values():
-        r = rows.setdefault(vid, {"youtube_id": vid, "entry": v["title"].split(":")[0], "post_url": ""})
-        r["status"] = "found" if vid in found else "missing"
-        if vid in found and not (r.get("post_url") or "").strip():
-            r["post_url"] = f"{TIKTOK_URL}/video/{found[vid]}"
-    MANUAL_DIR.mkdir(exist_ok=True)
-    with path.open("w", newline="") as f:
-        w = csv.DictWriter(f, ("youtube_id", "entry", "status", "post_url"), extrasaction="ignore")
-        w.writeheader()
-        w.writerows(sorted(rows.values(), key=lambda r: (r["status"] == "found", r["entry"])))
+def write_tiktok_links(found):
+    """Save newly discovered TikTok URLs without overwriting configured links."""
+    links = load_post_links()
+    changed = False
+    for vid, tid in found.items():
+        entry = links.setdefault(vid, {})
+        if not (entry.get("tiktok") or "").strip():
+            entry["tiktok"] = f"{TIKTOK_URL}/video/{tid}"
+            changed = True
+    if changed:
+        POSTS_FILE.write_text(json.dumps(links, indent=2, sort_keys=True) + "\n")
 
 
-def int_or_none(s):
-    s = (s or "").replace(",", "").strip()
-    return int(s) if s.isdigit() else None
-
-
-def build_manual(snaps, key):
-    """facebook.html / instagram.html from a hand-edited CSV in manual/ (these sites need a login to read).
-    Creates the CSV with every entry listed, so only likes / post_url / updated need filling in."""
-    p = MANUAL[key]
+def build_reels(snaps, key):
+    """Facebook / Instagram pages: latest available snapshot counts and configured post URLs."""
+    p = REEL_PLATFORMS[key]
     yt = {vid: v for vid, v in snaps[-1]["videos"].items() if parse_region(v["title"])}
-    path = MANUAL_DIR / f"{key}.csv"
-    rows_in = {}
-    if path.exists():
-        with path.open(newline="") as f:
-            rows_in = {r["youtube_id"]: r for r in csv.DictReader(f) if r.get("youtube_id")}
-    missing = [vid for vid in yt if vid not in rows_in]
-    if missing or not path.exists():  # add new entries, keep what's been filled in
-        MANUAL_DIR.mkdir(exist_ok=True)
-        for vid in missing:
-            rows_in[vid] = {"youtube_id": vid, "entry": yt[vid]["title"].split(":")[0]}
-        with path.open("w", newline="") as f:
-            w = csv.DictWriter(f, MANUAL_COLS, extrasaction="ignore")
-            w.writeheader()
-            w.writerows(sorted(rows_in.values(), key=lambda r: r.get("entry", "")))
-    # Numbers read automatically (Instagram reels via yt-dlp) win over hand-entered ones.
+    links = load_post_links()
     auto_snap = next((s for s in reversed(snaps) if s.get(key)), None)
     auto = auto_snap[key] if auto_snap else {}
     rows = []
     for vid, v in yt.items():
-        r = rows_in.get(vid, {})
         a = auto.get(vid)
-        likes = a["likes"] if a else int_or_none(r.get("likes"))
+        likes = a.get("likes") if a else None
         rows.append({"id": vid, "title": v["title"].split(":")[0], "region": parse_region(v["title"]),
-                     "likes": likes, "url": (r.get("post_url") or "").strip(),
-                     "updated": auto_snap["timestamp"] if a
-                     else (r.get("updated") or "").strip()})
+                     "likes": likes, "url": (links.get(vid, {}).get(key) or "").strip(),
+                     "updated": auto_snap["timestamp"] if a else ""})
     rows.sort(key=lambda r: (r["likes"] is None, -(r["likes"] or 0), r["title"]))
     for i, r in enumerate(rows):
         r["rank"] = i + 1
     filled = sum(r["likes"] is not None for r in rows)
     sub = platform_sub(p["url"], p["account"], auto_snap["timestamp"] if auto_snap else None)
     data = {"rows": rows, "metric": p["metric"], "name": p["name"]}
-    page = (MANUAL_TEMPLATE.replace("__NAV__", nav(key)).replace("__NAME__", p["name"])
+    page = (REELS_TEMPLATE.replace("__NAV__", nav(key)).replace("__NAME__", p["name"])
             .replace("__SUB__", sub).replace("__DATA__", json.dumps(data).replace("</", "<\\/")))
     (ROOT / f"{key}.html").write_text(page)
     print(f"{p['name']} page ({filled}/{len(rows)} filled) -> {ROOT / (key + '.html')}")
@@ -959,8 +935,8 @@ YOUTUBE_TEMPLATE = (TIKTOK_TEMPLATE.replace("TikTok</title>", "YouTube</title>")
                              "  // old dashboard links\nconst D = __DATA__;"))
 
 
-# Facebook / Instagram pages: same look as the TikTok page, numbers from manual/<platform>.csv.
-MANUAL_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
+# Facebook / Instagram pages: snapshot counts, with post URLs from posts.json.
+REELS_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <title>Popular Vote Tracker: __NAME__</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
 <link rel="stylesheet" href="styles.css">
