@@ -20,8 +20,9 @@ function renderPlatformTable(data, platform) {
   const columns = [
     ["rank", "#"], ["name", "Name"], ["field", "Field"], ["country", "Country"],
     ["region", "Region"], ["likes", reels ? data.metric : `${name} likes`],
+    ["views", "Total views"],
     ...(reels ? [["updated", "Updated"]] : [
-      ["likes_d", "Pace"], ["pace", "Likes/day"], ["lpv", "Likes/view"], ["views", "Views"],
+      ["likes_d", "Pace"], ["pace", "Likes/day"], ["lpv", "Likes/view"],
       ...(platform === "tiktok" ? [["shares", "Shares"]] : []),
     ]),
   ];

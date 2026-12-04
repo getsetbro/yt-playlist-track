@@ -424,6 +424,9 @@ def window_metrics(snaps, days):
             x = n.get(v["id"])
             v[f"{k}_views"] = x
             v[f"{k}_lpv"] = v[k] / x if v.get(k) is not None and x else None
+        available_views = [v.get(k) for k in ("views", "tiktok_views", "facebook_views")
+                           if v.get(k) is not None]
+        v["total_views"] = sum(available_views) if available_views else None
     videos.sort(key=lambda r: -(r["likes"] or 0))
     rank_group(videos, "")
     for reg in {r["region"] for r in videos}:
@@ -626,7 +629,8 @@ def build_reels(snaps, key):
         a = auto.get(vid)
         likes = a.get("likes") if a else None
         rows.append({"id": vid, "title": v["title"].split(":")[0], "region": parse_region(v["title"]),
-                     "likes": likes, "url": (links.get(vid, {}).get(key) or "").strip(),
+                     "likes": likes, "views": a.get("views") if a else None,
+                     "url": (links.get(vid, {}).get(key) or "").strip(),
                      "updated": auto_snap["timestamp"] if a else ""})
     rows.sort(key=lambda r: (r["likes"] is None, -(r["likes"] or 0), r["title"]))
     for i, r in enumerate(rows):
@@ -782,7 +786,7 @@ function bindRows(el) {
 }
 
 const COLS = [
-  ["rank", "#"], ["name", "Name"], ["field", "Field"], ["country", "Country"], ["region", "Region"], ["likes", "Total likes"], ["likes_d", "Pace"],
+  ["rank", "#"], ["name", "Name"], ["field", "Field"], ["country", "Country"], ["region", "Region"], ["likes", "Total likes"], ["total_views", "Total views"], ["likes_d", "Pace"],
   ["pace", "Likes/day"], ["trend", "Trend"],
   ["youtube", "YouTube"], ["tiktok", "TikTok"], ["facebook", "Facebook"], ["instagram", "Instagram"],
 ];
@@ -813,7 +817,7 @@ function table() {
           : `<a href="${PLAT[k][1]}">${n0(x)}</a>`}</td>`;
       }
       const txt = k === "likes_d" ? sgn(x) : k === "lpv" ? pct(x) : n0(x);
-      return `<td${k === "likes" ? ' class="total"' : ""}>${txt}</td>`;
+      return `<td${k === "likes" || k === "total_views" ? ' class="total"' : ""}>${txt}</td>`;
     }).join("") + "</tr>";
   }
   const t = document.getElementById("all");
