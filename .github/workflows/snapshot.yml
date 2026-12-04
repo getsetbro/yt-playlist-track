@@ -4,9 +4,8 @@ name: Snapshot
 # which redeploys GitHub Pages. Needs the repo secret YOUTUBE_API_KEY.
 on:
   schedule:
-    # Every 30 min at :07 and :37 (UTC). Off the hour on purpose: GitHub drops or delays many
-    # scheduled runs at :00 and :30, when load is highest.
-    - cron: "7,37 * * * *"
+    # Every 3 hours at :07 (UTC), off the hour to avoid peak scheduling load.
+    - cron: "7 */3 * * *"
   workflow_dispatch: {}      # "Run workflow" button on the Actions tab
 
 permissions:
