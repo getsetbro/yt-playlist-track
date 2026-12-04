@@ -13,7 +13,7 @@ Each platform page shows only that platform's numbers. The home page adds them t
 | `index.html` | **All platforms**: each entry's YouTube, TikTok, Facebook and Instagram likes, total likes, YouTube + Facebook (the official score), % of last year's top, and how many platforms have data. Region tabs filter the table (`#r=<region>`). Missing numbers count as 0. |
 | `youtube.html` | YouTube likes race: leaderboard, region tabs, pace window, trend, and the detail panel |
 | `tiktok.html` | TikTok likes, pace, views, comments, shares |
-| `facebook.html` | Facebook likes entered by hand in `manual/facebook.csv` |
+| `facebook.html` | Facebook reactions, read from the reel links in `manual/facebook.csv` |
 | `instagram.html` | Instagram likes, read automatically from the reel links in `manual/instagram.csv` |
 
 All pages load the Water.css dark theme from a CDN, then `styles.css` (one hand-edited file; `track.py` doesn't
@@ -73,10 +73,13 @@ snapshot reads the reel in each row's `post_url` in `manual/instagram.csv` with 
 taken from the profile grid's HTML). These numbers replace any `likes` typed into the CSV. If Instagram blocks a run,
 the page keeps the last numbers it read. Instagram doesn't give view counts for these reels.
 
-**Facebook is entered by hand** in `manual/facebook.csv` (it needs a login to read). Every entry is already listed; fill in:
+**Facebook is read automatically** from the reel links in `manual/facebook.csv` (`post_url`). yt-dlp can't get a
+like count from Facebook, but each reel's title starts with e.g. `2.6K views · 119 reactions`, so the script takes the
+reactions from there. Facebook rounds big numbers (`6.4K` is saved as 6,400) and leaves the reactions out when a reel
+has only a few, so those entries fall back to the hand-entered columns:
 
-- `likes`: Facebook likes + reactions (`1234` or `1,234`)
-- `post_url`: link to the post (optional; makes the name clickable)
+- `likes`: Facebook reactions (`1234` or `1,234`), used only when it can't be read automatically
+- `post_url`: link to the reel (already filled in for all 30)
 - `updated`: when you checked, e.g. `2026-12-04 14:00`
 
 Edit the CSV on GitHub (pencil icon) or locally and push. The pages rebuild on the next scheduled run (≤30 min),

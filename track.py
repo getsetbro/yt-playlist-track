@@ -38,7 +38,7 @@ MANUAL_DIR = ROOT / "manual"
 MANUAL_COLS = ("youtube_id", "entry", "likes", "post_url", "updated")
 MANUAL = {
     "facebook": {"name": "Facebook", "account": "Breakthrough Prize on Facebook",
-                 "url": "https://www.facebook.com/BreakthroughPrize", "metric": "Likes + reactions"},
+                 "url": "https://www.facebook.com/BreakthroughPrize", "metric": "Facebook reactions"},
     "instagram": {"name": "Instagram", "account": "@breakthrough on Instagram",
                   "url": "https://www.instagram.com/breakthrough", "metric": "Instagram likes"},
 }
@@ -182,6 +182,44 @@ def fetch_instagram():
     return posts
 
 
+def parse_count(s):
+    """'6.4K' -> 6400, '1.2M' -> 1200000, '592' -> 592 (Facebook shows rounded counts)."""
+    m = re.fullmatch(r"([\d.,]+)\s*([KM]?)", s.strip(), re.I)
+    if not m:
+        return None
+    return round(float(m.group(1).replace(",", "")) * {"": 1, "K": 1_000, "M": 1_000_000}[m.group(2).upper()])
+
+
+def fetch_facebook():
+    """Reactions of the reels linked in manual/facebook.csv, read one by one with yt-dlp.
+    yt-dlp has no like count for Facebook, but the reel title starts '2.6K views · 119 reactions | ...';
+    Facebook leaves the reactions part out when there are only a few, so those stay unknown."""
+    cmd, path = ytdlp_cmd(), MANUAL_DIR / "facebook.csv"
+    if not cmd or not path.exists():
+        return {}
+    with path.open(newline="") as f:
+        links = [r for r in csv.DictReader(f)
+                 if r.get("youtube_id") and re.search(r"facebook\.com/(?:reel|watch|[^/]+/videos)/?", r.get("post_url") or "")]
+    posts = {}
+    for r in links:
+        try:
+            line = subprocess.run(cmd + ["--skip-download", "-j", "--no-warnings", r["post_url"].strip()],
+                                  capture_output=True, text=True, timeout=120).stdout
+            d = json.loads(line.splitlines()[0])
+        except (subprocess.TimeoutExpired, OSError, ValueError, IndexError):
+            print(f"Facebook: couldn't read {r['post_url']}")
+            continue
+        head = (d.get("title") or "").split(" | ")[0]
+        m = re.search(r"([\d.,]+\s*[KM]?)\s+reactions?\b", head, re.I)
+        v = re.search(r"([\d.,]+\s*[KM]?)\s+views?\b", head, re.I)
+        if m:
+            posts[r["youtube_id"]] = {"code": d.get("id"), "likes": parse_count(m.group(1)),
+                                      "views": parse_count(v.group(1)) if v else None,
+                                      "comments": d.get("comment_count"), "posted": d.get("timestamp")}
+    print(f"Facebook: reactions for {len(posts)} of {len(links)} linked reels" if links else "Facebook: no reel links yet")
+    return posts
+
+
 def take_snapshot():
     if not os.environ.get("YOUTUBE_API_KEY"):
         sys.exit("Set YOUTUBE_API_KEY (YouTube Data API v3 key) first.")
@@ -195,6 +233,9 @@ def take_snapshot():
     instagram = fetch_instagram()
     if instagram:
         snap["instagram"] = instagram
+    facebook = fetch_facebook()
+    if facebook:
+        snap["facebook"] = facebook
     SNAP_DIR.mkdir(exist_ok=True)
     path = SNAP_DIR / f"{now.strftime('%Y%m%dT%H%M%SZ')}.json"
     path.write_text(json.dumps(snap, indent=2))
