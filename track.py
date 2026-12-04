@@ -363,8 +363,12 @@ def window_metrics(snaps, days):
     """All per-video figures (pace, Δ, trend, ranks) for an N-day pace window."""
     latest = snaps[-1]
     now = parse_ts(latest["timestamp"])
-    prev = pick_baseline(snaps, days * 24)  # newest snapshot ≥ N days old, else the oldest one
-    long_base = pick_baseline(snaps, days * 48, fallback=False)  # 2N days for momentum
+    # Recent pace only from a baseline a full N days old where every platform had already been read;
+    # a shorter or partial span (e.g. a platform added later) understates pace, so until then
+    # likes/day is the average since voting opened.
+    full = [s for s in snaps[:-1] if s.get("_complete", True)] + [latest]
+    prev = pick_baseline(full, days * 24, fallback=False)
+    long_base = pick_baseline(full, days * 48, fallback=False)  # 2N days for momentum
     gap_days = days_between(parse_ts(prev["timestamp"]), now) if prev else 0
     pv = prev["videos"] if prev else {}
 
@@ -443,7 +447,7 @@ def combined_snaps(snaps, latest_likes):
         for vid, v in s["videos"].items():
             per = {k: last[k].get(vid, first[k].get(vid)) for k in PLATFORMS}
             videos[vid] = {**v, **per, "likes": sum(x or 0 for x in per.values())}
-        out.append({**s, "videos": videos})
+        out.append({**s, "videos": videos, "_complete": all(last[k] for k in PLATFORMS)})
     return out
 
 
@@ -488,7 +492,7 @@ def build_dashboard(snaps, focus=None):
 def build_youtube(snaps):
     """youtube.html: one sortable table of YouTube stats, like the other platform pages."""
     latest, now = snaps[-1], parse_ts(snaps[-1]["timestamp"])
-    prev = pick_baseline(snaps, DEFAULT_WINDOW_DAYS * 24)
+    prev = pick_baseline(snaps, DEFAULT_WINDOW_DAYS * 24, fallback=False)  # full day, else average since posted
     gap = days_between(parse_ts(prev["timestamp"]), now) if prev else 0
     rows = []
     for vid, v in latest["videos"].items():
@@ -534,7 +538,7 @@ def build_tiktok(snaps):
         print(f"TikTok page (no data yet) -> {TIKTOK_PAGE}")
         return {}
     latest, now = tsnaps[-1], parse_ts(tsnaps[-1]["timestamp"])
-    prev = pick_baseline(tsnaps, DEFAULT_WINDOW_DAYS * 24)
+    prev = pick_baseline(tsnaps, DEFAULT_WINDOW_DAYS * 24, fallback=False)  # full day, else average since posted
     gap = days_between(parse_ts(prev["timestamp"]), now) if prev else 0
     yt = {entry_key(v["title"]): (vid, v) for vid, v in snaps[-1]["videos"].items() if parse_region(v["title"])}
     by_id = {vid: (vid, v) for vid, v in yt.values()}
@@ -662,8 +666,7 @@ TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="styles.css">
 </head><body class="dash">
 <header>
-<h1>Popular Vote tracker: all platforms</h1>
-<p class="muted">__SUB__</p></header>
+<h1>Popular Vote tracker: all platforms</h1></header>
 <div class="topbar"><div class="tabs" id="tabs"></div><div class="tabs winpick" id="winPick"></div></div>
 <div class="layout">
 <main class="main">
@@ -676,7 +679,7 @@ TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <div class="panel" id="summary"></div>
 </aside>
 </div>
-<footer>__NAV__</footer>
+<footer class="split">__NAV__<p class="muted info">__SUB__</p></footer>
 <script>
 __JS__
 </script></body></html>"""
@@ -725,17 +728,18 @@ const tile = (k, v, s = "") => `<div class="card"><div class="k">${k}</div><div 
 function summary() {
   const f = V.find(v => v.id === focus), p = pace(f);
   const paceRank = V.filter(v => pace(v) != null && pace(v) > p).length + 1;
-  const lead = f.rank === 1 && V.length > 1 ? tile("Lead over #2", sgn(f.likes - V[1].likes),
-    `#2 pace ${n0(pace(V[1]))}/day vs yours ${n0(p)}/day`) : "";
+  const paces = V.map(pace).filter(x => x != null).sort((a, b) => a - b);
   document.getElementById("summary").innerHTML =
     `<h2><a href="https://www.youtube.com/watch?v=${f.id}" target="_blank">${esc(f.title)}</a></h2><div class="grid">` +
     tile("Likes rank", `#${f.rank} of ${V.length}`, `${n0(f.likes)} likes · median ${n0(median("likes"))}`) +
-    tile("Likes/day", n0(p), `pace rank #${paceRank} · ` +
-      (D.hasRecent ? `last ${D.gapHours} h` + (D.gapHours < win * 24 - 0.5 ? ` (of ${win}-day window)` : "") : "avg since launch") +
+    tile("Likes/day", n0(p),
+      (D.hasRecent ? `last ${D.gapHours} h` : "avg since voting opened") +
       (f.likes_d != null ? ` (${sgn(f.likes_d)})` : "")) +
+    tile("Pace rank", p == null ? "—" : `#${paceRank} of ${paces.length}`,
+      `by likes/day · median ${n0(paces.length % 2 ? paces[(paces.length - 1) / 2]
+        : (paces[paces.length / 2 - 1] + paces[paces.length / 2]) / 2)}/day`) +
     tile("Momentum", trendHtml(f), f.trend == null ? `needs snapshots spanning ${D.paceWindow} h`
       : `recent ${n0(f.recent_pace)}/day vs ${D.longLabel} ${n0(f.long_pace)}/day`) +
-    lead +
     tile("By platform", n0(f.likes), Object.entries(PLAT).map(([k, [name, href]]) =>
       `<a href="${href}">${name}</a> ${f[k] == null ? "—" : n0(f[k])}`).join("<br>")) +
     tile("YouTube likes per view", pct(f.lpv), `median ${pct(median("lpv"))} · ${n0(f.views)} views`) +

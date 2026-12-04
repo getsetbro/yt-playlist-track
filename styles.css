@@ -8,6 +8,9 @@ header h1{margin:0 0 .2rem;font-size:1.5rem}
 header p{margin:0 0 .6rem}
 footer{margin:.8rem 0 0;padding:.6rem 0 .8rem;border-top:1px solid #2c3a4a}
 .dash footer{margin:0}
+footer.split{display:flex;align-items:flex-start;justify-content:space-between;gap:1.5rem}
+footer.split .nav{flex:none;white-space:nowrap}
+footer.split .info{margin:0;font-size:.8rem;text-align:right;max-width:70%}
 .nav{margin:0!important;font-size:.9rem}
 .nav a{margin-right:1rem}
 .nav a.on{color:var(--text-bright);font-weight:700;text-decoration:none}
