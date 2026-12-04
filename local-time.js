@@ -1,5 +1,5 @@
 // Shows timestamps in the viewer's own time zone and locale.
-// track.py writes UTC ISO times as <time datetime="..."> (or passes them to fmtTime in table cells).
+// scripts/track.py writes UTC ISO times as <time datetime="..."> (or passes them to fmtTime in table cells).
 function fmtTime(iso, opts) {
   const d = new Date(iso);
   if (!iso || isNaN(d)) return iso || "";  // hand-typed values that aren't timestamps are shown as-is

@@ -3,9 +3,9 @@
 
 Usage:
     export YOUTUBE_API_KEY=...          # YouTube Data API v3 key
-    python3 track.py                    # fetch snapshot + rebuild dashboard
-    python3 track.py --dashboard-only   # rebuild dashboard from existing snapshots
-    python3 track.py --focus VIDEO_ID   # preselect a video on the dashboard
+    python3 scripts/track.py                    # fetch snapshot + rebuild dashboard
+    python3 scripts/track.py --dashboard-only   # rebuild dashboard from existing snapshots
+    python3 scripts/track.py --focus VIDEO_ID   # preselect a video on the dashboard
 """
 import argparse
 import html
@@ -25,17 +25,17 @@ from pathlib import Path
 
 PLAYLIST_ID = "PLXH3Ganl_qaQ"
 API = "https://www.googleapis.com/youtube/v3"
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 SNAP_DIR = ROOT / "snapshots"
 DASHBOARD = ROOT / "index.html"  # GitHub Pages home page: the likes-race dashboard, all four platforms added up
-YOUTUBE_PAGE = ROOT / "youtube.html"
+YOUTUBE_PAGE = ROOT / "youtube" / "index.html"
 PLATFORMS = ("youtube", "tiktok", "facebook", "instagram")
 PLATFORM_NAMES = {"youtube": "YouTube", "tiktok": "TikTok", "facebook": "Facebook", "instagram": "Instagram"}
 METRICS = ("views", "likes", "comments")
 TIKTOK_URL = "https://www.tiktok.com/@breakthroughprize"
 TIKTOK_PLAYLIST_ID = "7711754959685520148"  # "2026 Breakthrough Junior" playlist: all 30 entries
 TIKTOK_PLAYLIST_URL = f"{TIKTOK_URL}/playlist/2026%20Breakthrough%20Junior-{TIKTOK_PLAYLIST_ID}"
-TIKTOK_PAGE = ROOT / "tiktok.html"
+TIKTOK_PAGE = ROOT / "tiktok" / "index.html"
 TIKTOK_SCAN = 100  # newest TikTok posts to check each run
 # Post URLs keyed by YouTube video ID; all counts come from snapshots.
 POSTS_FILE = ROOT / "posts.json"
@@ -45,8 +45,8 @@ REEL_PLATFORMS = {
     "instagram": {"name": "Instagram", "account": "@breakthrough on Instagram",
                   "url": "https://www.instagram.com/breakthrough", "metric": "Instagram likes"},
 }
-NAV = (("all", "index.html", "All platforms"), ("youtube", "youtube.html", "YouTube"), ("tiktok", "tiktok.html", "TikTok"),
-       ("facebook", "facebook.html", "Facebook"), ("instagram", "instagram.html", "Instagram"))
+NAV = (("all", "./", "All platforms"), ("youtube", "youtube/", "YouTube"), ("tiktok", "tiktok/", "TikTok"),
+       ("facebook", "facebook/", "Facebook"), ("instagram", "instagram/", "Instagram"))
 
 # 2026 Popular Vote: ranked on likes (YouTube likes + Facebook reactions).
 VOTE_START = datetime(2026, 11, 24, tzinfo=timezone.utc)
@@ -513,12 +513,12 @@ def build_dashboard(snaps, focus=None):
            f' · <b>{left:.1f} days left</b>')
     page = TEMPLATE.replace("__NAV__", nav("all")).replace("__SUB__", sub).replace(
         "__DATA__", json.dumps(data).replace("</", "<\\/"))
-    DASHBOARD.write_text(page)
+    write_page(DASHBOARD, page)
     print(f"Dashboard -> {DASHBOARD}")
 
 
 def build_youtube(snaps):
-    """youtube.html: one sortable table of YouTube stats, like the other platform pages."""
+    """youtube/index.html: one sortable table of YouTube stats, like the other platform pages."""
     latest, now = snaps[-1], parse_ts(snaps[-1]["timestamp"])
     prev = pick_baseline(snaps, DEFAULT_WINDOW_DAYS * 24, fallback=False)  # full day, else average since posted
     gap = days_between(parse_ts(prev["timestamp"]), now) if prev else 0
@@ -541,7 +541,7 @@ def build_youtube(snaps):
         r["rank"] = i + 1
     sub = platform_sub(f"https://www.youtube.com/playlist?list={PLAYLIST_ID}", "2026 Popular Vote playlist on YouTube",
                        latest["timestamp"])
-    YOUTUBE_PAGE.write_text(YOUTUBE_TEMPLATE.replace("__NAV__", nav("youtube")).replace("__SUB__", sub).replace(
+    write_page(YOUTUBE_PAGE, YOUTUBE_TEMPLATE.replace("__NAV__", nav("youtube")).replace("__SUB__", sub).replace(
         "__DATA__", json.dumps({"rows": rows, "hasRecent": gap > 0}).replace("</", "<\\/")))
     print(f"YouTube page -> {YOUTUBE_PAGE}")
     return {r["id"]: r["likes"] for r in rows if r["likes"] is not None}
@@ -557,11 +557,11 @@ def entry_key(text):
 
 
 def build_tiktok(snaps):
-    """tiktok.html: contest entries on the Breakthrough TikTok account, with YouTube likes alongside."""
+    """tiktok/index.html: contest entries on the Breakthrough TikTok account, with YouTube likes alongside."""
     tsnaps = [s for s in snaps if s.get("tiktok")]
     if not tsnaps:
-        TIKTOK_PAGE.write_text(TIKTOK_TEMPLATE.replace("__NAV__", nav("tiktok")).replace("__SUB__", "No TikTok data yet - install yt-dlp and run "
-                                                        "<code>python3 track.py</code>.").replace("__DATA__", "null"))
+        write_page(TIKTOK_PAGE, TIKTOK_TEMPLATE.replace("__NAV__", nav("tiktok")).replace("__SUB__", "No TikTok data yet - install yt-dlp and run "
+                                                        "<code>python3 scripts/track.py</code>.").replace("__DATA__", "null"))
         print(f"TikTok page (no data yet) -> {TIKTOK_PAGE}")
         return {}
     latest, now = tsnaps[-1], parse_ts(tsnaps[-1]["timestamp"])
@@ -595,7 +595,7 @@ def build_tiktok(snaps):
     write_tiktok_links(found)
     sub = platform_sub(TIKTOK_PLAYLIST_URL, "2026 Breakthrough Junior playlist on TikTok", latest["timestamp"])
     data = {"rows": rows, "hasRecent": gap > 0}
-    TIKTOK_PAGE.write_text(TIKTOK_TEMPLATE.replace("__NAV__", nav("tiktok")).replace("__SUB__", sub).replace(
+    write_page(TIKTOK_PAGE, TIKTOK_TEMPLATE.replace("__NAV__", nav("tiktok")).replace("__SUB__", sub).replace(
         "__DATA__", json.dumps(data).replace("</", "<\\/")))
     print(f"TikTok page -> {TIKTOK_PAGE}")
     return {r["yt_id"]: r["likes"] for r in rows if r["yt_id"]}
@@ -634,18 +634,26 @@ def build_reels(snaps, key):
     filled = sum(r["likes"] is not None for r in rows)
     sub = platform_sub(p["url"], p["account"], auto_snap["timestamp"] if auto_snap else None)
     data = {"rows": rows, "metric": p["metric"], "name": p["name"]}
-    page = (REELS_TEMPLATE.replace("__NAV__", nav(key)).replace("__NAME__", p["name"])
+    page = (REELS_TEMPLATE.replace("__NAV__", nav(key)).replace("__NAME__", p["name"]).replace("__PLATFORM__", key)
             .replace("__SUB__", sub).replace("__DATA__", json.dumps(data).replace("</", "<\\/")))
-    (ROOT / f"{key}.html").write_text(page)
-    print(f"{p['name']} page ({filled}/{len(rows)} filled) -> {ROOT / (key + '.html')}")
+    path = ROOT / key / "index.html"
+    write_page(path, page)
+    print(f"{p['name']} page ({filled}/{len(rows)} filled) -> {path}")
     return {r["id"]: r["likes"] for r in rows if r["likes"] is not None}
+
+
+def write_page(path, content):
+    """Create the output folder when rebuilding from a fresh checkout."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content)
 
 
 def nav(on):
     links = []
     for k, href, label in NAV:
         cls = ' class="on"' if k == on else ""
-        links.append(f'<a href="{href}"{cls}>{label}</a>')
+        prefix = "" if on == "all" else "../"
+        links.append(f'<a href="{prefix}{href}"{cls}>{label}</a>')
     return '<p class="nav">' + "".join(links) + "</p>"
 
 
@@ -654,6 +662,7 @@ TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
 <link rel="stylesheet" href="styles.css">
 <script src="local-time.js"></script>
+<script src="shared.js"></script>
 </head><body class="dash">
 <header>
 <h1>Popular Vote tracker: all platforms</h1></header>
@@ -695,10 +704,6 @@ const hashFocus = () => { const id = hashParams().get("v");
 const hashView = () => { const r = hashParams().get("r"); return REGIONS.includes(r) ? r : null; };
 focus = hashFocus() ?? focus;
 view = hashView();
-const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const n0 = x => x == null ? "—" : Math.round(x).toLocaleString();
-const pct = x => x == null ? "—" : (x * 100).toFixed(1) + "%";
-const sgn = x => x == null ? "—" : `<span class="${x > 0 ? "up" : x < 0 ? "down" : "muted"}">${x > 0 ? "+" : ""}${Math.round(x).toLocaleString()}</span>`;
 const pace = v => v.recent_pace ?? v.avg_pace;
 // Momentum: recent pace vs longer-term pace. ↑ speeding up, ↓ slowing, → steady (within ±trendBand).
 const trendHtml = v => {
@@ -708,11 +713,7 @@ const trendHtml = v => {
   return `<span class="${cls}" title="recent ${n0(v.recent_pace)}/day vs ${D.longLabel} ${n0(v.long_pace)}/day">` +
     `${arrow} ${d > 0 ? "+" : ""}${Math.round(d * 100)}%</span>`;
 };
-// "Name, Field, Country, X Region: 2026 ..." -> "Name, Field, Country" (region has its own column/tab).
-const short = v => v.title.split(":")[0].replace(new RegExp(",\\s*" + v.region.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&") + "\\s+Region$"), "");
-const parts = r => { const p = short(r).split(",").map(x => x.trim());
-  return {name: p[0], field: p[1] || "", country: p.slice(2).join(", ")}; };
-const TXT = new Set(["name", "field", "country", "region"]);
+// Formatting and title parsing are provided by shared.js.
 
 
 
@@ -780,18 +781,18 @@ function bindRows(el) {
 }
 
 const COLS = [
-  ["rank", "#"], ["name", "Name"], ["field", "Field"], ["country", "Country"], ["region", "Region"], ["reg_rank", "Region #"], ["likes", "Total likes"], ["likes_d", "Pace"],
+  ["rank", "#"], ["name", "Name"], ["field", "Field"], ["country", "Country"], ["region", "Region"], ["likes", "Total likes"], ["likes_d", "Pace"],
   ["pace", "Likes/day"], ["trend", "Trend"],
   ["youtube", "YouTube"], ["tiktok", "TikTok"], ["facebook", "Facebook"], ["instagram", "Instagram"],
 ];
-const PLAT = {youtube: ["YouTube", "youtube.html"], tiktok: ["TikTok", "tiktok.html"],
-  facebook: ["Facebook", "facebook.html"], instagram: ["Instagram", "instagram.html"]};
+const PLAT = {youtube: ["YouTube", "youtube/"], tiktok: ["TikTok", "tiktok/"],
+  facebook: ["Facebook", "facebook/"], instagram: ["Instagram", "instagram/"]};
 const val = (v, k) => k === "pace" ? pace(v) : v[k];
 
 function table() {
-  // In a region view the Region column is redundant; Region # becomes the main rank.
+  // In a region view the Region column is redundant.
   const cols = COLS.filter(([k]) => (k !== "likes_d" || D.hasRecent) && (k !== "trend" || D.hasTrend) && !(view && k === "region"));
-  const asc = k => k === "rank" || k === "reg_rank" || TXT.has(k);
+  const asc = k => k === "rank" || TXT.has(k);
   const rows = [...V].filter(v => !view || v.region === view)
     .sort((a, b) => sortKey === "region" ? a.region.localeCompare(b.region) || a.reg_rank - b.reg_rank
       : TXT.has(sortKey) ? parts(a)[sortKey].localeCompare(parts(b)[sortKey]) || a.rank - b.rank
@@ -810,7 +811,7 @@ function table() {
           ? `<a href="${esc(u)}" target="_blank" title="Open on ${PLAT[k][0]}">${n0(x)}</a>`
           : `<a href="${PLAT[k][1]}">${n0(x)}</a>`}</td>`;
       }
-      const txt = k === "likes_d" ? sgn(x) : k === "lpv" ? pct(x) : k === "reg_rank" ? `${x} / ${v.reg_size}` : n0(x);
+      const txt = k === "likes_d" ? sgn(x) : k === "lpv" ? pct(x) : n0(x);
       return `<td${k === "likes" ? ' class="total"' : ""}>${txt}</td>`;
     }).join("") + "</tr>";
   }
@@ -880,8 +881,9 @@ TEMPLATE = TEMPLATE.replace("__JS__", JS)
 TIKTOK_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <title>Popular Vote Tracker: TikTok</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
-<link rel="stylesheet" href="styles.css">
-<script src="local-time.js"></script>
+<link rel="stylesheet" href="../styles.css">
+<script src="../local-time.js"></script>
+<script src="../shared.js"></script>
 </head><body class="list">
 <header>
 <h1>Popular Vote tracker: TikTok</h1>
@@ -890,48 +892,15 @@ TIKTOK_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <footer>__NAV__</footer>
 <script>
 const D = __DATA__;
-const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const n0 = x => x == null ? "—" : Math.round(x).toLocaleString();
-const pct = x => x == null ? "—" : (x * 100).toFixed(1) + "%";
-const sgn = x => x == null ? "—" : `<span class="${x > 0 ? "up" : x < 0 ? "down" : "muted"}">${x > 0 ? "+" : ""}${Math.round(x).toLocaleString()}</span>`;
-const short = r => r.title.replace(new RegExp(",\\\\s*" + r.region.replace(/[.*+?^${}()|[\\]\\\\/]/g, "\\\\$&") + "\\\\s+Region$"), "");
-const parts = r => { const p = short(r).split(",").map(x => x.trim());
-  return {name: p[0], field: p[1] || "", country: p.slice(2).join(", ")}; };
-const TXT = new Set(["name", "field", "country", "region"]);
-const COLS = [["rank", "#"], ["name", "Name"], ["field", "Field"], ["country", "Country"], ["region", "Region"], ["likes", "TikTok likes"], ["likes_d", "Pace"],
-  ["pace", "Likes/day"], ["lpv", "Likes/view"], ["views", "Views"], ["shares", "Shares"]];
-let sortKey = "likes";
-function table() {
-  const t = document.getElementById("t");
-  if (!D) { t.innerHTML = "<tr><td>No TikTok data yet.</td></tr>"; return; }
-  const cols = COLS.filter(([k]) => k !== "likes_d" || D.hasRecent);
-  const asc = sortKey === "rank" || TXT.has(sortKey);
-  const rows = [...D.rows].sort((a, b) => sortKey === "region" ? a.region.localeCompare(b.region) || a.rank - b.rank
-    : TXT.has(sortKey) ? parts(a)[sortKey].localeCompare(parts(b)[sortKey]) || a.rank - b.rank
-    : a[sortKey] == null ? 1 : b[sortKey] == null ? -1 : asc ? a[sortKey] - b[sortKey] : b[sortKey] - a[sortKey]);
-  let h = `<tr>${cols.map(([k, l]) => `<th class="sort${TXT.has(k) ? " l" : ""}" data-k="${k}">${l}${k === sortKey ? (asc ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
-  for (const r of rows) h += "<tr>" + cols.map(([k]) => {
-    if (k === "name") return `<td class="l" title="${esc(r.title)}"><a href="https://www.tiktok.com/@breakthroughprize/video/${r.id}" target="_blank">${esc(parts(r).name)}</a></td>`;
-    if (k === "field" || k === "country") return `<td class="l">${esc(parts(r)[k])}</td>`;
-    if (k === "region") return `<td class="l"><span class="tag">${esc(r.region)}</span></td>`;
-    return `<td>${k === "likes_d" ? sgn(r[k]) : k === "lpv" ? pct(r[k]) : n0(r[k])}</td>`;
-  }).join("") + "</tr>";
-  t.innerHTML = h;
-  t.querySelectorAll("th.sort").forEach(th => th.onclick = () => {
-    sortKey = th.dataset.k; table(); });
-}
-table();
+renderPlatformTable(D, "tiktok");
 </script></body></html>"""
 
 
 # YouTube page: one sortable table, like the other platform pages.
 YOUTUBE_TEMPLATE = (TIKTOK_TEMPLATE.replace("TikTok</title>", "YouTube</title>")
                     .replace("<h1>Popular Vote tracker: TikTok</h1>", "<h1>Popular Vote tracker: YouTube</h1>")
-                    .replace('["likes", "TikTok likes"]', '["likes", "YouTube likes"]')
-                    .replace(', ["shares", "Shares"]];', "];")
-                    .replace("https://www.tiktok.com/@breakthroughprize/video/${r.id}", "https://www.youtube.com/watch?v=${r.id}")
-                    .replace("No TikTok data yet.", "No YouTube data yet.")
-                    .replace("const D = __DATA__;", 'if (/[#&]v=/.test(location.hash)) location.replace("index.html" + location.hash);'
+                    .replace('renderPlatformTable(D, "tiktok")', 'renderPlatformTable(D, "youtube")')
+                    .replace("const D = __DATA__;", 'if (/[#&]v=/.test(location.hash)) location.replace("../" + location.hash);'
                              "  // old dashboard links\nconst D = __DATA__;"))
 
 
@@ -939,8 +908,9 @@ YOUTUBE_TEMPLATE = (TIKTOK_TEMPLATE.replace("TikTok</title>", "YouTube</title>")
 REELS_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <title>Popular Vote Tracker: __NAME__</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
-<link rel="stylesheet" href="styles.css">
-<script src="local-time.js"></script>
+<link rel="stylesheet" href="../styles.css">
+<script src="../local-time.js"></script>
+<script src="../shared.js"></script>
 </head><body class="list">
 <header>
 <h1>Popular Vote tracker: __NAME__</h1>
@@ -949,37 +919,7 @@ REELS_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <footer>__NAV__</footer>
 <script>
 const D = __DATA__;
-const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const n0 = x => x == null ? "—" : Math.round(x).toLocaleString();
-const short = r => r.title.replace(/,\\s*[^,]+\\s+Region$/, "");
-const parts = r => { const p = short(r).split(",").map(x => x.trim());
-  return {name: p[0], field: p[1] || "", country: p.slice(2).join(", ")}; };
-const TXT = new Set(["name", "field", "country", "region"]);
-const COLS = [["rank", "#"], ["name", "Name"], ["field", "Field"], ["country", "Country"], ["region", "Region"], ["likes", D.metric],
-  ["updated", "Updated"]];
-let sortKey = "rank";
-function table() {
-  const t = document.getElementById("t");
-  const asc = sortKey === "rank" || TXT.has(sortKey);
-  const rows = [...D.rows].sort((a, b) => sortKey === "region" ? a.region.localeCompare(b.region) || a.rank - b.rank
-    : TXT.has(sortKey) ? parts(a)[sortKey].localeCompare(parts(b)[sortKey]) || a.rank - b.rank
-    : sortKey === "updated" ? b.updated.localeCompare(a.updated) || a.rank - b.rank
-    : a[sortKey] == null ? 1 : b[sortKey] == null ? -1 : asc ? a[sortKey] - b[sortKey] : b[sortKey] - a[sortKey]);
-  let h = `<tr>${COLS.map(([k, l]) => `<th class="sort${TXT.has(k) ? " l" : ""}" data-k="${k}">${l}${k === sortKey ? (asc ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
-  for (const r of rows) h += "<tr>" + COLS.map(([k]) => {
-    if (k === "name") return `<td class="l" title="${esc(r.title)}">${/^https?:\\/\\//.test(r.url)
-      ? `<a href="${esc(r.url)}" target="_blank">${esc(parts(r).name)}</a>` : esc(parts(r).name)}</td>`;
-    if (k === "field" || k === "country") return `<td class="l">${esc(parts(r)[k])}</td>`;
-    if (k === "region") return `<td class="l"><span class="tag">${esc(r.region)}</span></td>`;
-    if (k === "updated") return `<td class="muted" title="${esc(r.updated)}">${esc(fmtTime(r.updated)) || "—"}</td>`;
-    if (k === "rank") return `<td>${r.likes == null ? "—" : r.rank}</td>`;
-    return `<td>${n0(r[k])}</td>`;
-  }).join("") + "</tr>";
-  t.innerHTML = h;
-  t.querySelectorAll("th.sort").forEach(th => th.onclick = () => {
-    sortKey = th.dataset.k; table(); });
-}
-table();
+renderPlatformTable(D, "__PLATFORM__");
 </script></body></html>"""
 
 

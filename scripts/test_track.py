@@ -1,9 +1,11 @@
 """Offline regression checks for post-link configuration and snapshot-only stats."""
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import track
+from scripts import track
 
 
 class PostLinksTests(unittest.TestCase):
@@ -73,6 +75,34 @@ class PostLinksTests(unittest.TestCase):
         with patch.object(track, "ROOT", root), patch.object(track, "load_post_links", return_value={}):
             self.assertEqual(track.build_reels([earlier, latest], "facebook"), {"a": 17})
             self.assertEqual(track.build_reels([latest], "facebook"), {})
+
+
+class WebsiteLayoutTests(unittest.TestCase):
+    def test_platform_pages_use_folder_indexes(self):
+        self.assertEqual(track.YOUTUBE_PAGE, track.ROOT / "youtube" / "index.html")
+        self.assertEqual(track.TIKTOK_PAGE, track.ROOT / "tiktok" / "index.html")
+        for key, href, _ in track.NAV:
+            expected = "./" if key == "all" else f"{key}/"
+            self.assertEqual(href, expected)
+            self.assertIn(f'href="{expected}"', track.nav("all"))
+            self.assertIn(f'href="../{expected}"', track.nav("youtube"))
+
+    def test_platform_templates_load_shared_assets_from_parent(self):
+        for template in (track.YOUTUBE_TEMPLATE, track.TIKTOK_TEMPLATE, track.REELS_TEMPLATE):
+            self.assertIn('href="../styles.css"', template)
+            self.assertIn('src="../local-time.js"', template)
+            self.assertIn('src="../shared.js"', template)
+            self.assertNotIn("const esc =", template)
+            self.assertNotIn("function table()", template)
+        self.assertIn('src="shared.js"', track.TEMPLATE)
+        self.assertNotIn("const esc =", track.TEMPLATE)
+        self.assertIn('location.replace("../" + location.hash)', track.YOUTUBE_TEMPLATE)
+
+    def test_write_page_creates_missing_folder(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "facebook" / "index.html"
+            track.write_page(path, "test page")
+            self.assertEqual(path.read_text(), "test page")
 
 
 if __name__ == "__main__":

@@ -23,7 +23,7 @@ jobs:
       - name: Skip after voting closes
         id: open
         run: |
-          # VOTE_END in track.py is 2026-12-10T00:00Z; keep one extra day for a final snapshot.
+          # VOTE_END in scripts/track.py is 2026-12-10T00:00Z; keep one extra day for a final snapshot.
           if [ "$(date -u +%s)" -lt "$(date -u -d 2026-12-11T00:00:00Z +%s)" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
@@ -39,14 +39,14 @@ jobs:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: |
           pip install -q -U yt-dlp   # reads public TikTok stats (unofficial); failures don't stop the run
-          python3 track.py
+          python3 scripts/track.py
 
       - name: Commit and push
         if: steps.open.outputs.run == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          git add snapshots posts.json index.html youtube.html tiktok.html facebook.html instagram.html
+          git add snapshots posts.json index.html youtube tiktok facebook instagram
           git diff --cached --quiet && { echo "No changes"; exit 0; }
           git commit -m "Snapshot $(date -u +%Y-%m-%dT%H:%MZ)"
           # Retry in case another commit landed while this run was working.
