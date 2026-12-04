@@ -787,7 +787,7 @@ function bindRows(el) {
 
 const COLS = [
   ["rank", "#"], ["name", "Name"], ["field", "Field"], ["country", "Country"], ["region", "Region"], ["likes", "Total likes"], ["total_views", "Total views"], ["likes_d", "Pace"],
-  ["pace", "Likes/day"], ["trend", "Trend"],
+  ["trend", "Trend"],
   ["youtube", "YouTube"], ["tiktok", "TikTok"], ["facebook", "Facebook"], ["instagram", "Instagram"],
 ];
 const PLAT = {youtube: ["YouTube", "youtube/"], tiktok: ["TikTok", "tiktok/"],

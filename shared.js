@@ -22,7 +22,7 @@ function renderPlatformTable(data, platform) {
     ["region", "Region"], ["likes", reels ? data.metric : `${name} likes`],
     ["views", "Total views"],
     ...(reels ? [["updated", "Updated"]] : [
-      ["likes_d", "Pace"], ["pace", "Likes/day"], ["lpv", "Likes/view"],
+      ["likes_d", "Pace"],
       ...(platform === "tiktok" ? [["shares", "Shares"]] : []),
     ]),
   ];
