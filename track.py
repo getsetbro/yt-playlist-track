@@ -640,10 +640,9 @@ def build_manual(snaps, key):
     for i, r in enumerate(rows):
         r["rank"] = i + 1
     filled = sum(r["likes"] is not None for r in rows)
-    how = (f"{len(auto)} read automatically from the reel links in <code>manual/{key}.csv</code>"
-           f" (snapshot {auto_snap['timestamp']}); add missing links there" if auto else
-           f"entered by hand in <code>manual/{key}.csv</code> ({p['name']} needs a login to read automatically)")
-    sub = f'<a href="{p["url"]}">{p["account"]}</a> · {filled} of {len(rows)} entries · {how}'
+    how = "" if auto else (f" · entered by hand in <code>manual/{key}.csv</code>"
+                           f" ({p['name']} needs a login to read automatically)")
+    sub = f'<a href="{p["url"]}">{p["account"]}</a> · {filled} of {len(rows)} entries{how}'
     data = {"rows": rows, "metric": p["metric"], "name": p["name"]}
     page = (MANUAL_TEMPLATE.replace("__NAV__", nav(key)).replace("__NAME__", p["name"])
             .replace("__SUB__", sub).replace("__DATA__", json.dumps(data).replace("</", "<\\/")))
