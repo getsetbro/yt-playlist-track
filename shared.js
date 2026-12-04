@@ -21,10 +21,7 @@ function renderPlatformTable(data, platform) {
     ["rank", "#"], ["name", "Name"], ["field", "Field"], ["country", "Country"],
     ["region", "Region"], ["likes", reels ? data.metric : `${name} likes`],
     ["views", "Total views"],
-    ...(reels ? [["updated", "Updated"]] : [
-      ["likes_d", "Pace"],
-      ...(platform === "tiktok" ? [["shares", "Shares"]] : []),
-    ]),
+    ...(reels ? [["updated", "Updated"]] : platform === "tiktok" ? [["shares", "Shares"]] : []),
   ];
   let sortKey = reels ? "rank" : "likes";
   const postUrl = r => reels ? r.url : platform === "youtube"
@@ -45,7 +42,7 @@ function renderPlatformTable(data, platform) {
   function table() {
     const t = document.getElementById("t");
     if (!data) { t.innerHTML = `<tr><td>No ${name} data yet.</td></tr>`; return; }
-    const cols = columns.filter(([k]) => k !== "likes_d" || data.hasRecent);
+    const cols = columns;
     const asc = sortKey === "rank" || TXT.has(sortKey);
     const rows = [...data.rows].sort((a, b) => sortKey === "region"
       ? a.region.localeCompare(b.region) || a.rank - b.rank

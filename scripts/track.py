@@ -672,7 +672,7 @@ TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 </head><body class="dash">
 <header>
 <h1>Popular Vote tracker: all platforms</h1></header>
-<div class="topbar"><div class="tabs" id="tabs"></div><div class="tabs winpick" id="winPick"></div></div>
+<div class="topbar"><div class="tabs" id="tabs"></div></div>
 <div class="layout">
 <main class="main">
 <h2 id="tableTitle"></h2>
@@ -692,7 +692,6 @@ __JS__
 
 JS = r"""
 const D = __DATA__;
-const WINDOWS = Object.keys(D.windows);
 // Pace window (days): every per-video figure is precomputed per window; useWindow() swaps the active set into V / D.
 let V, win;
 const useWindow = w => { win = D.windows[w] ? w : D.defaultWindow; const s = D.windows[win];
@@ -726,21 +725,10 @@ const trendHtml = v => {
 const tile = (k, v, s = "") => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
 
 function summary() {
-  const f = V.find(v => v.id === focus), p = pace(f);
-  const paceRank = V.filter(v => pace(v) != null && pace(v) > p).length + 1;
-  const paces = V.map(pace).filter(x => x != null).sort((a, b) => a - b);
+  const f = V.find(v => v.id === focus);
   document.getElementById("summary").innerHTML =
     `<h2><a href="https://www.youtube.com/watch?v=${f.id}" target="_blank">${esc(f.title)}</a></h2><div class="grid">` +
     tile("Likes rank", `#${f.rank} of ${V.length}`, `${n0(f.likes)} likes`) +
-    tile("Likes/day", n0(p),
-      (D.hasRecent ? `last ${D.gapHours} h` : "avg since voting opened") +
-      (f.likes_d != null ? ` (${sgn(f.likes_d)})` : "")) +
-    tile("Pace rank", p == null ? "—" : `#${paceRank} of ${paces.length}`, "by likes/day") +
-    tile("Momentum", trendHtml(f), f.trend != null
-      ? `recent ${n0(f.recent_pace)}/day over ${D.gapHours} h vs ${D.longLabel} ${n0(f.long_pace)}/day`
-      : !D.hasRecent || D.gapHours < D.minSpan
-        ? `needs ${D.minSpan} h of all-platform snapshots · ${D.coverageHours} h available`
-        : "needs valid recent pace and positive longer-term pace") +
     tile("By platform", n0(f.likes), Object.entries(PLAT).map(([k, [name, href]]) =>
       `<a href="${href}">${name}</a> ${f[k] == null ? "—" : n0(f[k])}`).join("<br>")) +
     tile("YouTube likes per view", pct(f.lpv), `${n0(f.views)} views`) +
@@ -768,16 +756,6 @@ function tabs() {
   document.getElementById("tableTitle").innerHTML = view
     ? `${esc(view)} <span class="muted" style="font-size:.9rem">${V.filter(v => v.region === view).length} entries</span>`
     : "Leaderboard";
-  winPick();
-}
-
-// Pace-window picker: likes/day, Δ, projections, trend and ranges all use the chosen N-day window.
-function winPick() {
-  const el = document.getElementById("winPick");
-  if (!el) return;
-  el.innerHTML = `<span class="muted">Pace window</span>` + WINDOWS.map(w =>
-    `<button data-w="${w}"${w === win ? ' class="on"' : ""} title="Likes/day over the last ${w} day${w === "1" ? "" : "s"}">${w}d</button>`).join("");
-  el.querySelectorAll("button").forEach(b => b.onclick = () => { if (b.dataset.w !== win) { useWindow(b.dataset.w); render(); } });
 }
 
 function bindRows(el) {
@@ -787,8 +765,7 @@ function bindRows(el) {
 }
 
 const COLS = [
-  ["rank", "#"], ["name", "Name"], ["field", "Field"], ["country", "Country"], ["region", "Region"], ["likes", "Total likes"], ["total_views", "Total views"], ["likes_d", "Pace"],
-  ["trend", "Trend"],
+  ["rank", "#"], ["name", "Name"], ["field", "Field"], ["country", "Country"], ["region", "Region"], ["likes", "Total likes"], ["total_views", "Total views"],
   ["youtube", "YouTube"], ["tiktok", "TikTok"], ["facebook", "Facebook"], ["instagram", "Instagram"],
 ];
 const PLAT = {youtube: ["YouTube", "youtube/"], tiktok: ["TikTok", "tiktok/"],

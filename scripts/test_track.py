@@ -122,6 +122,15 @@ class MomentumTests(unittest.TestCase):
 
 
 class WebsiteLayoutTests(unittest.TestCase):
+    def test_pace_trend_and_momentum_are_not_displayed(self):
+        shared = (track.ROOT / "shared.js").read_text()
+        for label in ('["likes_d", "Pace"]', '["trend", "Trend"]'):
+            self.assertNotIn(label, track.JS)
+            self.assertNotIn(label, shared)
+        for label in ('tile("Likes/day"', 'tile("Pace rank"', 'tile("Momentum"'):
+            self.assertNotIn(label, track.JS)
+        self.assertNotIn('id="winPick"', track.TEMPLATE)
+
     def test_platform_pages_use_folder_indexes(self):
         self.assertEqual(track.YOUTUBE_PAGE, track.ROOT / "youtube" / "index.html")
         self.assertEqual(track.TIKTOK_PAGE, track.ROOT / "tiktok" / "index.html")
