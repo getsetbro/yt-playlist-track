@@ -77,6 +77,50 @@ class PostLinksTests(unittest.TestCase):
             self.assertEqual(track.build_reels([latest], "facebook"), {})
 
 
+class MomentumTests(unittest.TestCase):
+    def snapshot(self, timestamp, likes, complete=True):
+        return {"timestamp": timestamp, "_complete": complete, "videos": {"a": {
+            "title": "Ada, Physics, USA, North America Region: contest",
+            "published": None, "views": 1000, "likes": likes, "youtube": likes,
+        }}}
+
+    def test_shorter_complete_history_shows_momentum(self):
+        snaps = [self.snapshot("2026-12-03T00:00:00Z", 100),
+                 self.snapshot("2026-12-03T23:06:00Z", 200)]
+        data, _ = track.window_metrics(snaps, 1)
+        self.assertTrue(data["hasTrend"])
+        self.assertEqual(data["gapHours"], 23.1)
+        row = data["videos"][0]
+        self.assertAlmostEqual(row["recent_pace"], 100 * 24 / 23.1)
+        self.assertAlmostEqual(row["trend"], row["recent_pace"] / row["avg_pace"])
+
+    def test_insufficient_history_stays_hidden(self):
+        for snaps in ([self.snapshot("2026-12-03T00:00:00Z", 100)],
+                      [self.snapshot("2026-12-03T00:00:00Z", 100),
+                       self.snapshot("2026-12-03T05:00:00Z", 200)]):
+            with self.subTest(snaps=snaps):
+                data, _ = track.window_metrics(snaps, 1)
+                self.assertFalse(data["hasTrend"])
+                self.assertFalse(data["hasRecent"])
+
+    def test_incomplete_snapshots_are_not_baselines(self):
+        snaps = [self.snapshot("2026-12-02T00:00:00Z", 10, complete=False),
+                 self.snapshot("2026-12-03T00:00:00Z", 100),
+                 self.snapshot("2026-12-03T23:06:00Z", 200)]
+        data, _ = track.window_metrics(snaps, 1)
+        self.assertEqual(data["gapHours"], 23.1)
+        self.assertEqual(data["videos"][0]["likes_d"], 100)
+
+    def test_full_window_is_preferred_when_available(self):
+        snaps = [self.snapshot("2026-12-01T00:00:00Z", 50),
+                 self.snapshot("2026-12-02T00:00:00Z", 100),
+                 self.snapshot("2026-12-03T00:00:00Z", 200)]
+        data, _ = track.window_metrics(snaps, 1)
+        self.assertEqual(data["gapHours"], 24)
+        self.assertEqual(data["longLabel"], "last 48 h")
+        self.assertAlmostEqual(data["videos"][0]["trend"], 100 / 75)
+
+
 class WebsiteLayoutTests(unittest.TestCase):
     def test_platform_pages_use_folder_indexes(self):
         self.assertEqual(track.YOUTUBE_PAGE, track.ROOT / "youtube" / "index.html")

@@ -382,11 +382,12 @@ def window_metrics(snaps, days):
     """All per-video figures (pace, Δ, trend, ranks) for an N-day pace window."""
     latest = snaps[-1]
     now = parse_ts(latest["timestamp"])
-    # Recent pace only from a baseline a full N days old where every platform had already been read;
-    # a shorter or partial span (e.g. a platform added later) understates pace, so until then
-    # likes/day is the average since voting opened.
+    # Prefer a full N-day window; while history is shorter, use the oldest complete
+    # snapshot. Never use snapshots from before all platforms had been read.
     full = [s for s in snaps[:-1] if s.get("_complete", True)] + [latest]
-    prev = pick_baseline(full, days * 24, fallback=False)
+    prev = pick_baseline(full, days * 24)
+    if prev and days_between(parse_ts(prev["timestamp"]), now) * 24 < MIN_SPAN_HOURS:
+        prev = None
     long_base = pick_baseline(full, days * 48, fallback=False)  # 2N days for momentum
     gap_days = days_between(parse_ts(prev["timestamp"]), now) if prev else 0
     coverage_hours = days_between(parse_ts(full[0]["timestamp"]), now) * 24
@@ -715,7 +716,7 @@ const trendHtml = v => {
   const t = v.trend; if (t == null) return `<span class="muted">—</span>`;
   const d = t - 1, cls = d > D.trendBand ? "up" : d < -D.trendBand ? "down" : "muted";
   const arrow = cls === "up" ? "↑" : cls === "down" ? "↓" : "→";
-  return `<span class="${cls}" title="recent ${n0(v.recent_pace)}/day vs ${D.longLabel} ${n0(v.long_pace)}/day">` +
+  return `<span class="${cls}" title="recent ${n0(v.recent_pace)}/day over ${D.gapHours} h vs ${D.longLabel} ${n0(v.long_pace)}/day">` +
     `${arrow} ${d > 0 ? "+" : ""}${Math.round(d * 100)}%</span>`;
 };
 // Formatting and title parsing are provided by shared.js.
@@ -736,9 +737,9 @@ function summary() {
       (f.likes_d != null ? ` (${sgn(f.likes_d)})` : "")) +
     tile("Pace rank", p == null ? "—" : `#${paceRank} of ${paces.length}`, "by likes/day") +
     tile("Momentum", trendHtml(f), f.trend != null
-      ? `recent ${n0(f.recent_pace)}/day vs ${D.longLabel} ${n0(f.long_pace)}/day`
+      ? `recent ${n0(f.recent_pace)}/day over ${D.gapHours} h vs ${D.longLabel} ${n0(f.long_pace)}/day`
       : !D.hasRecent || D.gapHours < D.minSpan
-        ? `needs ${D.paceWindow} h of all-platform snapshots · ${D.coverageHours} h available`
+        ? `needs ${D.minSpan} h of all-platform snapshots · ${D.coverageHours} h available`
         : "needs valid recent pace and positive longer-term pace") +
     tile("By platform", n0(f.likes), Object.entries(PLAT).map(([k, [name, href]]) =>
       `<a href="${href}">${name}</a> ${f[k] == null ? "—" : n0(f[k])}`).join("<br>")) +
