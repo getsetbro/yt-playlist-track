@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -33,6 +34,8 @@ PLATFORMS = ("youtube", "tiktok", "facebook", "instagram")
 PLATFORM_NAMES = {"youtube": "YouTube", "tiktok": "TikTok", "facebook": "Facebook", "instagram": "Instagram"}
 METRICS = ("views", "likes", "comments")
 TIKTOK_URL = "https://www.tiktok.com/@breakthroughprize"
+TIKTOK_PLAYLIST_ID = "7711754959685520148"  # "2026 Breakthrough Junior" playlist: all 30 entries
+TIKTOK_PLAYLIST_URL = f"{TIKTOK_URL}/playlist/2026%20Breakthrough%20Junior-{TIKTOK_PLAYLIST_ID}"
 TIKTOK_PAGE = ROOT / "tiktok.html"
 TIKTOK_SCAN = 100  # newest TikTok posts to check each run
 # Facebook and Instagram need a login to read, so their numbers come from hand-edited CSVs.
@@ -50,7 +53,6 @@ NAV = (("all", "index.html", "All platforms"), ("youtube", "youtube.html", "YouT
 # 2026 Popular Vote: ranked on likes (YouTube likes + Facebook reactions).
 VOTE_START = datetime(2026, 11, 24, tzinfo=timezone.utc)
 VOTE_END = datetime(2026, 12, 10, tzinfo=timezone.utc)  # end of Dec 9 (UTC assumed)
-BENCHMARK = 66_000  # last year's top score, in likes
 PACE_WINDOWS_DAYS = (1, 2, 3, 4, 5)  # pace windows the dashboard user can pick from
 DEFAULT_WINDOW_DAYS = 1
 MIN_SPAN_HOURS = 6  # trend/range stay hidden until the pace window covers at least this much data
@@ -106,33 +108,62 @@ def ytdlp_cmd():
     return None
 
 
+def fetch_tiktok_playlist():
+    """The contest's TikTok playlist ("mix") via TikTok's public web API - lists all 30 entries, no login.
+    Unofficial and undocumented, so it may change; returns {} on any failure. Big counts come rounded (19.0K)."""
+    posts, cursor = {}, 0
+    ua = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                        "(KHTML, like Gecko) Chrome/124 Safari/537.36"}
+    try:
+        for _ in range(10):  # 30 entries = 2 pages; cap in case hasMore never clears
+            url = f"https://www.tiktok.com/api/mix/item_list/?aid=1988&mixId={TIKTOK_PLAYLIST_ID}&count=30&cursor={cursor}"
+            with urllib.request.urlopen(urllib.request.Request(url, headers=ua), timeout=30) as r:
+                d = json.load(r)
+            for it in d.get("itemList") or []:
+                s = it.get("stats") or {}
+                posts[it["id"]] = {"desc": it.get("desc") or "", "posted": it.get("createTime"),
+                                   "likes": s.get("diggCount"), "views": s.get("playCount"),
+                                   "comments": s.get("commentCount"), "shares": s.get("shareCount")}
+            if not d.get("hasMore"):
+                break
+            cursor = int(d["cursor"])
+    except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
+        print(f"TikTok playlist: couldn't read ({e})")
+        return {}
+    print(f"TikTok playlist: {len(posts)} posts")
+    return posts
+
+
 def fetch_tiktok():
-    """Public stats of the account's posts since shortly before voting opened, via yt-dlp
-    (unofficial: TikTok has no public API for this). Returns {} if unavailable."""
+    """Public stats of the contest's TikTok posts: the contest playlist first, then (via yt-dlp) the
+    profile feed and any links in manual/tiktok.csv for anything the playlist missed. Returns {} if unavailable."""
+    posts = fetch_tiktok_playlist()
     cmd = ytdlp_cmd()
     if not cmd:
-        print("TikTok skipped: yt-dlp not installed (pip install yt-dlp).")
-        return {}
+        if not posts:
+            print("TikTok skipped: playlist unreadable and yt-dlp not installed (pip install yt-dlp).")
+        return posts
+    if len(posts) >= 30:  # every entry found; skip the slow profile scan
+        return posts
     since = int(VOTE_START.timestamp()) - 7 * 86400
     try:
         out = subprocess.run(cmd + ["--skip-download", "-j", "--ignore-errors", "--no-warnings",
                                     "--playlist-end", str(TIKTOK_SCAN), "--match-filters", f"timestamp>={since}",
                                     TIKTOK_URL], capture_output=True, text=True, timeout=900).stdout
     except (subprocess.TimeoutExpired, OSError) as e:
-        print(f"TikTok skipped: {e}")
-        return {}
-    posts = {}
+        print(f"TikTok profile scan skipped: {e}")
+        return posts
     for line in out.splitlines():
         try:
             d = json.loads(line)
         except ValueError:
             continue
-        posts[d["id"]] = {
+        posts.setdefault(d["id"], {
             "desc": d.get("description") or d.get("title") or "",
             "posted": d.get("timestamp"),
             "likes": d.get("like_count"), "views": d.get("view_count"),
             "comments": d.get("comment_count"), "shares": d.get("repost_count"),
-        }
+        })
     # Posts the profile feed doesn't list: links pasted into manual/tiktok.csv, fetched one by one.
     path = MANUAL_DIR / "tiktok.csv"
     links = []
@@ -192,10 +223,25 @@ def parse_count(s):
     return round(float(m.group(1).replace(",", "")) * {"": 1, "K": 1_000, "M": 1_000_000}[m.group(2).upper()])
 
 
+def fb_exact_stats(pages_dir, video_id):
+    """Exact (reactions, plays) from the reel page yt-dlp saved (--write-pages): the reel's own
+    {"id":"<video_id>","title":{...} ... "reaction_count":{"count":N} ... "play_count":N} block.
+    Present even when the title hides small counts. (None, None) if the page format changes."""
+    vid = re.escape(str(video_id))
+    react = re.compile(r'"id":"' + vid + r'","title":\{.{0,1500}?"reaction_count":\{"count":(\d+)', re.S)
+    plays = re.compile(r'"associated_video":\{[^{}]*"id":"' + vid + r'"\}.{0,400}?"play_count":(\d+)', re.S)
+    r = p = None
+    for f in Path(pages_dir).glob("*.dump"):
+        s = f.read_text(errors="ignore")
+        r = r if r is not None else (int(m.group(1)) if (m := react.search(s)) else None)
+        p = p if p is not None else (int(m.group(1)) if (m := plays.search(s)) else None)
+    return r, p
+
+
 def fetch_facebook():
     """Reactions of the reels linked in manual/facebook.csv, read one by one with yt-dlp.
-    yt-dlp has no like count for Facebook, but the reel title starts '2.6K views · 119 reactions | ...';
-    Facebook leaves the reactions part out when there are only a few, so those stay unknown."""
+    Exact counts come from the saved reel page; if that format changes, falls back to the reel title
+    ('2.6K views · 119 reactions | ...'), which is rounded and leaves small counts out."""
     cmd, path = ytdlp_cmd(), MANUAL_DIR / "facebook.csv"
     if not cmd or not path.exists():
         return {}
@@ -204,20 +250,24 @@ def fetch_facebook():
                  if r.get("youtube_id") and re.search(r"facebook\.com/(?:reel|watch|[^/]+/videos)/?", r.get("post_url") or "")]
     posts = {}
     for r in links:
-        try:
-            line = subprocess.run(cmd + ["--skip-download", "-j", "--no-warnings", r["post_url"].strip()],
-                                  capture_output=True, text=True, timeout=120).stdout
-            d = json.loads(line.splitlines()[0])
-        except (subprocess.TimeoutExpired, OSError, ValueError, IndexError):
-            print(f"Facebook: couldn't read {r['post_url']}")
-            continue
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                line = subprocess.run(cmd + ["--skip-download", "-j", "--no-warnings", "--write-pages",
+                                             r["post_url"].strip()], capture_output=True, text=True,
+                                      timeout=120, cwd=tmp).stdout
+                d = json.loads(line.splitlines()[0])
+            except (subprocess.TimeoutExpired, OSError, ValueError, IndexError):
+                print(f"Facebook: couldn't read {r['post_url']}")
+                continue
+            exact, plays = fb_exact_stats(tmp, d.get("id"))
         head = (d.get("title") or "").split(" | ")[0]
         m = re.search(r"([\d.,]+\s*[KM]?)\s+reactions?\b", head, re.I)
         v = re.search(r"([\d.,]+\s*[KM]?)\s+views?\b", head, re.I)
-        if m:
-            posts[r["youtube_id"]] = {"code": d.get("id"), "likes": parse_count(m.group(1)),
-                                      "views": parse_count(v.group(1)) if v else None,
-                                      "comments": d.get("comment_count"), "posted": d.get("timestamp")}
+        likes = exact if exact is not None else (parse_count(m.group(1)) if m else None)
+        if likes is not None:
+            posts[r["youtube_id"]] = {"code": d.get("id"), "likes": likes,
+                                      "views": plays if plays is not None else (parse_count(v.group(1)) if v else None),
+                                      "posted": d.get("timestamp")}
     print(f"Facebook: reactions for {len(posts)} of {len(links)} linked reels" if links else "Facebook: no reel links yet")
     return posts
 
@@ -297,6 +347,18 @@ def momentum(recent, long):
     return recent / long
 
 
+def views_by_platform(snap):
+    """{platform: {youtube_id: views}} for TikTok and Facebook from one snapshot (Instagram doesn't expose views)."""
+    yt_keys = {entry_key(v["title"]): vid for vid, v in snap["videos"].items() if parse_region(v["title"])}
+    tt = {}
+    for t in (snap.get("tiktok") or {}).values():
+        vid = t.get("yt_id") or yt_keys.get(entry_key(t.get("desc") or ""))
+        if vid and t.get("views") is not None:
+            tt[vid] = t["views"]
+    fb = {vid: p["views"] for vid, p in (snap.get("facebook") or {}).items() if p.get("views") is not None}
+    return {"tiktok": tt, "facebook": fb}
+
+
 def window_metrics(snaps, days):
     """All per-video figures (pace, Δ, trend, ranks) for an N-day pace window."""
     latest = snaps[-1]
@@ -330,9 +392,14 @@ def window_metrics(snaps, days):
             "trend": trend,
             "lpv": v["youtube"] / v["views"] if v.get("youtube") is not None and v["views"] else None,
             **{k: v.get(k) for k in PLATFORMS},
-            "score": (v.get("youtube") or 0) + (v.get("facebook") or 0),  # official: YouTube + Facebook
         })
 
+    pviews = views_by_platform(latest)
+    for v in videos:  # per-platform views + likes/view (YouTube's are "views" / "lpv")
+        for k, n in pviews.items():
+            x = n.get(v["id"])
+            v[f"{k}_views"] = x
+            v[f"{k}_lpv"] = v[k] / x if v.get(k) is not None and x else None
     videos.sort(key=lambda r: -(r["likes"] or 0))
     rank_group(videos, "")
     for reg in {r["region"] for r in videos}:
@@ -380,7 +447,7 @@ def combined_snaps(snaps, latest_likes):
     return out
 
 
-def build_dashboard(snaps, focus=None, benchmark=BENCHMARK):
+def build_dashboard(snaps, focus=None):
     """index.html: the likes-race dashboard, ranked on total likes across YouTube, TikTok, Facebook and Instagram.
     Also builds the four single-platform pages, whose numbers it adds up."""
     if not snaps:
@@ -402,7 +469,7 @@ def build_dashboard(snaps, focus=None, benchmark=BENCHMARK):
         focus = None
     have = {k: sum(r[k] is not None for r in videos) for k in PLATFORMS}
     data = {"windows": windows, "defaultWindow": str(DEFAULT_WINDOW_DAYS),
-            "focus": focus or videos[0]["id"], "benchmark": benchmark,
+            "focus": focus or videos[0]["id"],
             "daysLeft": left, "trendBand": TREND_BAND, "minSpan": MIN_SPAN_HOURS}
     span_h = days_between(parse_ts(snaps[0]["timestamp"]), now) * 24
     sub = (f'<a href="https://www.youtube.com/playlist?list={PLAYLIST_ID}">2026 Popular Vote</a>'
@@ -497,12 +564,12 @@ def build_tiktok(snaps):
     found = {r["yt_id"]: r["id"] for r in rows if r["yt_id"]}
     missing = sorted(v["title"].split(":")[0] for vid, v in by_id.values() if vid not in found)
     write_tiktok_links(by_id, found)
-    sub = (f'<a href="{TIKTOK_URL}">@breakthroughprize on TikTok</a> · snapshot {latest["timestamp"]}'
+    sub = (f'<a href="{TIKTOK_PLAYLIST_URL}">2026 Breakthrough Junior playlist on TikTok</a> · snapshot {latest["timestamp"]}'
            f' · {len(rows)} of {entries} entries found'
-           + (f' · not in the profile feed yet: {html.escape("; ".join(missing))}'
+           + (f' · not found yet: {html.escape("; ".join(missing))}'
               ' (paste their links into <code>manual/tiktok.csv</code>)' if missing else "")
            + (f" · pace over last {gap * 24:.1f} h" if gap > 0 else " · likes/day = average since posted")
-           + ' · read with yt-dlp (unofficial; may break if TikTok changes its site)')
+           + " · read from TikTok's public web API (unofficial; may break if TikTok changes it; big counts are rounded, e.g. 19.0K)")
     data = {"rows": rows, "hasRecent": gap > 0}
     TIKTOK_PAGE.write_text(TIKTOK_TEMPLATE.replace("__NAV__", nav("tiktok")).replace("__SUB__", sub).replace(
         "__DATA__", json.dumps(data).replace("</", "<\\/")))
@@ -594,7 +661,7 @@ TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
 <link rel="stylesheet" href="styles.css">
 </head><body class="dash">
-<header>__NAV__
+<header>
 <h1>Popular Vote tracker: all platforms</h1>
 <p class="muted">__SUB__</p></header>
 <div class="topbar"><div class="tabs" id="tabs"></div><div class="tabs winpick" id="winPick"></div></div>
@@ -609,6 +676,7 @@ TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <div class="panel" id="summary"></div>
 </aside>
 </div>
+<footer>__NAV__</footer>
 <script>
 __JS__
 </script></body></html>"""
@@ -616,7 +684,7 @@ __JS__
 
 JS = r"""
 const D = __DATA__;
-const B = D.benchmark, WINDOWS = Object.keys(D.windows);
+const WINDOWS = Object.keys(D.windows);
 // Pace window (days): every per-video figure is precomputed per window; useWindow() swaps the active set into V / D.
 let V, win;
 const useWindow = w => { win = D.windows[w] ? w : D.defaultWindow; const s = D.windows[win];
@@ -668,10 +736,12 @@ function summary() {
     tile("Momentum", trendHtml(f), f.trend == null ? `needs snapshots spanning ${D.paceWindow} h`
       : `recent ${n0(f.recent_pace)}/day vs ${D.longLabel} ${n0(f.long_pace)}/day`) +
     lead +
-    tile("vs last year's top", pct(f.score / B), `YouTube + Facebook ${n0(f.score)} · ${D.daysLeft.toFixed(1)} days left`) +
     tile("By platform", n0(f.likes), Object.entries(PLAT).map(([k, [name, href]]) =>
       `<a href="${href}">${name}</a> ${f[k] == null ? "—" : n0(f[k])}`).join("<br>")) +
     tile("YouTube likes per view", pct(f.lpv), `median ${pct(median("lpv"))} · ${n0(f.views)} views`) +
+    tile("TikTok likes per view", pct(f.tiktok_lpv), `median ${pct(median("tiktok_lpv"))} · ${n0(f.tiktok_views)} views`) +
+    tile("Facebook reactions per view", pct(f.facebook_lpv),
+      `median ${pct(median("facebook_lpv"))} · ${n0(f.facebook_views)} views` + (f.facebook_lpv == null ? " · reactions hidden" : "")) +
     `</div>`;
 }
 
@@ -715,11 +785,10 @@ const COLS = [
   ["rank", "#"], ["title", "Video"], ["region", "Region"], ["reg_rank", "Region #"], ["likes", "Total likes"], ["likes_d", "Pace"],
   ["pace", "Likes/day"], ["trend", "Trend"],
   ["youtube", "YouTube"], ["tiktok", "TikTok"], ["facebook", "Facebook"], ["instagram", "Instagram"],
-  ["score", "YouTube + Facebook"], ["bench", "% of last year's top"],
 ];
 const PLAT = {youtube: ["YouTube", "youtube.html"], tiktok: ["TikTok", "tiktok.html"],
   facebook: ["Facebook", "facebook.html"], instagram: ["Instagram", "instagram.html"]};
-const val = (v, k) => k === "pace" ? pace(v) : k === "bench" ? v.score / B : v[k];
+const val = (v, k) => k === "pace" ? pace(v) : v[k];
 
 function table() {
   // In a region view the Region column is redundant; Region # becomes the main rank.
@@ -736,7 +805,7 @@ function table() {
       if (k === "trend") return `<td style="white-space:nowrap">${trendHtml(v)}</td>`;
       const x = val(v, k);
       if (PLAT[k]) return `<td>${x == null ? '<span class="muted">—</span>' : `<a href="${PLAT[k][1]}">${n0(x)}</a>`}</td>`;
-      const txt = k === "likes_d" ? sgn(x) : k === "bench" || k === "lpv" ? pct(x) : k === "reg_rank" ? `${x} / ${v.reg_size}` : n0(x);
+      const txt = k === "likes_d" ? sgn(x) : k === "lpv" ? pct(x) : k === "reg_rank" ? `${x} / ${v.reg_size}` : n0(x);
       return `<td${k === "likes" ? ' class="total"' : ""}>${txt}</td>`;
     }).join("") + "</tr>";
   }
@@ -808,10 +877,11 @@ TIKTOK_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
 <link rel="stylesheet" href="styles.css">
 </head><body class="list">
-<header>__NAV__
+<header>
 <h1>Popular Vote tracker: TikTok</h1>
 <p class="muted">__SUB__</p></header>
 <div class="tablewrap"><table id="t"></table></div>
+<footer>__NAV__</footer>
 <script>
 const D = __DATA__;
 const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -820,7 +890,7 @@ const pct = x => x == null ? "—" : (x * 100).toFixed(1) + "%";
 const sgn = x => x == null ? "—" : `<span class="${x > 0 ? "up" : x < 0 ? "down" : "muted"}">${x > 0 ? "+" : ""}${Math.round(x).toLocaleString()}</span>`;
 const short = r => r.title.replace(new RegExp(",\\\\s*" + r.region.replace(/[.*+?^${}()|[\\]\\\\/]/g, "\\\\$&") + "\\\\s+Region$"), "");
 const COLS = [["rank", "#"], ["title", "Video"], ["region", "Region"], ["likes", "TikTok likes"], ["likes_d", "Pace"],
-  ["pace", "Likes/day"], ["lpv", "Likes/view"], ["views", "Views"], ["comments", "Comments"], ["shares", "Shares"]];
+  ["pace", "Likes/day"], ["lpv", "Likes/view"], ["views", "Views"], ["shares", "Shares"]];
 let sortKey = "likes";
 function table() {
   const t = document.getElementById("t");
@@ -860,10 +930,11 @@ MANUAL_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
 <link rel="stylesheet" href="styles.css">
 </head><body class="list">
-<header>__NAV__
+<header>
 <h1>Popular Vote tracker: __NAME__</h1>
 <p class="muted">__SUB__</p></header>
 <div class="tablewrap"><table id="t"></table></div>
+<footer>__NAV__</footer>
 <script>
 const D = __DATA__;
 const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -899,12 +970,8 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--dashboard-only", action="store_true")
     ap.add_argument("--focus", metavar="VIDEO_ID", help="video preselected on the dashboard")
-    ap.add_argument("--benchmark", type=int, default=BENCHMARK, metavar="LIKES",
-                    help=f"likes target shown as '%% of ...' (default {BENCHMARK:,}: last year's top score)")
     args = ap.parse_args()
-    if args.benchmark <= 0:
-        ap.error("--benchmark must be a positive number of likes")
     if not args.dashboard_only:
         take_snapshot()
-    build_dashboard(load_snapshots(), args.focus, args.benchmark)
+    build_dashboard(load_snapshots(), args.focus)
 

@@ -6,7 +6,9 @@
 body{max-width:none;margin:0}
 header h1{margin:0 0 .2rem;font-size:1.5rem}
 header p{margin:0 0 .6rem}
-.nav{margin:0 0 .3rem!important;font-size:.9rem}
+footer{margin:.8rem 0 0;padding:.6rem 0 .8rem;border-top:1px solid #2c3a4a}
+.dash footer{margin:0}
+.nav{margin:0!important;font-size:.9rem}
 .nav a{margin-right:1rem}
 .nav a.on{color:var(--text-bright);font-weight:700;text-decoration:none}
 
