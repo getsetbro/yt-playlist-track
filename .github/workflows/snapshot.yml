@@ -4,7 +4,9 @@ name: Snapshot
 # which redeploys GitHub Pages. Needs the repo secret YOUTUBE_API_KEY.
 on:
   schedule:
-    - cron: "*/30 * * * *"   # every 30 min (UTC); GitHub may delay scheduled runs a few minutes
+    # Every 30 min at :07 and :37 (UTC). Off the hour on purpose: GitHub drops or delays many
+    # scheduled runs at :00 and :30, when load is highest.
+    - cron: "7,37 * * * *"
   workflow_dispatch: {}      # "Run workflow" button on the Actions tab
 
 permissions:
@@ -47,5 +49,9 @@ jobs:
           git add snapshots manual index.html youtube.html tiktok.html facebook.html instagram.html
           git diff --cached --quiet && { echo "No changes"; exit 0; }
           git commit -m "Snapshot $(date -u +%Y-%m-%dT%H:%MZ)"
-          git pull --rebase --quiet
-          git push
+          # Retry in case another commit landed while this run was working.
+          for i in 1 2 3; do
+            git pull --rebase --quiet && git push && exit 0
+            sleep $((i * 10))
+          done
+          exit 1
