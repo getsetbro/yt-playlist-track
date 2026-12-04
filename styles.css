@@ -1,6 +1,6 @@
 /* Popular Vote tracker: shared styles for every page.
    Water.css (dark) supplies the base look; these rules adapt it.
-   body.dash = youtube.html (split layout); body.list = index, tiktok, facebook, instagram (one table). */
+   body.dash = index.html (split layout); body.list = youtube, tiktok, facebook, instagram (one table). */
 
 /* ---------- Shared ---------- */
 body{max-width:none;margin:0}

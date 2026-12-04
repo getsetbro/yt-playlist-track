@@ -10,14 +10,14 @@ Each platform page shows only that platform's numbers. The home page adds them t
 
 | Page | Shows |
 | --- | --- |
-| `index.html` | **All platforms**: each entry's YouTube, TikTok, Facebook and Instagram likes, total likes, YouTube + Facebook (the official score), % of last year's top, and how many platforms have data. Region tabs filter the table (`#r=<region>`). Missing numbers count as 0. |
-| `youtube.html` | YouTube likes race: leaderboard, region tabs, pace window, trend, and the detail panel |
+| `index.html` | **All platforms dashboard**: entries ranked on total likes (YouTube + TikTok + Facebook + Instagram), with leaderboard, region tabs, pace window, trend, a column per platform, YouTube + Facebook (the official score), % of last year's top (based on that official score), and the detail panel. A platform that couldn't be read in a snapshot keeps its last known count, so pace isn't skewed. Missing numbers count as 0. Links: `#v=VIDEO_ID&r=REGION&w=DAYS`. |
+| `youtube.html` | YouTube likes, pace, views, comments, likes/view |
 | `tiktok.html` | TikTok likes, pace, views, comments, shares |
 | `facebook.html` | Facebook reactions, read from the reel links in `manual/facebook.csv` |
 | `instagram.html` | Instagram likes, read automatically from the reel links in `manual/instagram.csv` |
 
 All pages load the Water.css dark theme from a CDN, then `styles.css` (one hand-edited file; `track.py` doesn't
-write any CSS). `body.dash` styles the YouTube dashboard and `body.list` the single-table pages.
+write any CSS). `body.dash` styles the dashboard (`index.html`) and `body.list` the single-table pages.
 
 ## Automatic updates
 
@@ -44,7 +44,7 @@ git add snapshots manual *.html && git commit -m "Snapshot" && git push
 ```
 
 - `python3 track.py --dashboard-only` rebuilds the pages from existing snapshots.
-- `python3 track.py --focus VIDEO_ID` sets the default focus video on `youtube.html`. Links can also use `#v=VIDEO_ID`.
+- `python3 track.py --focus VIDEO_ID` sets the default focus video on `index.html`. Links can also use `#v=VIDEO_ID`.
 - `python3 track.py --benchmark LIKES` changes the likes target behind "% of last year's top" and "vs last year's top"
   (default `BENCHMARK` in `track.py`, last year's top score). The number isn't shown on the page.
 
