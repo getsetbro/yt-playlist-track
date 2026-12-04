@@ -658,6 +658,7 @@ def nav(on):
 
 
 TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Popular Vote Tracker</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
 <link rel="stylesheet" href="styles.css">
@@ -879,6 +880,7 @@ TEMPLATE = TEMPLATE.replace("__JS__", JS)
 
 # TikTok page: one sortable table, styled like the main dashboard (Water.css dark).
 TIKTOK_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Popular Vote Tracker: TikTok</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
 <link rel="stylesheet" href="../styles.css">
@@ -906,6 +908,7 @@ YOUTUBE_TEMPLATE = (TIKTOK_TEMPLATE.replace("TikTok</title>", "YouTube</title>")
 
 # Facebook / Instagram pages: snapshot counts, with post URLs from posts.json.
 REELS_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Popular Vote Tracker: __NAME__</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
 <link rel="stylesheet" href="../styles.css">
