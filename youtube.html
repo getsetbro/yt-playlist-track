@@ -2,10 +2,11 @@
 <title>Popular Vote Tracker: YouTube</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
 <link rel="stylesheet" href="styles.css">
+<script src="local-time.js"></script>
 </head><body class="list">
 <header>
 <h1>Popular Vote tracker: YouTube</h1>
-<p class="muted"><a href="https://www.youtube.com/playlist?list=PLXH3Ganl_qaQ">2026 Popular Vote playlist</a> · snapshot 2026-12-04T02:48:46+00:00 · 30 entries · likes/day = average since posted</p></header>
+<p class="muted"><a href="https://www.youtube.com/playlist?list=PLXH3Ganl_qaQ">2026 Popular Vote playlist on YouTube</a> · Last updated <time datetime="2026-12-04T02:48:46+00:00">2026-12-04T02:48:46+00:00</time></p></header>
 <div class="tablewrap"><table id="t"></table></div>
 <footer><p class="nav"><a href="index.html">All platforms</a><a href="youtube.html" class="on">YouTube</a><a href="tiktok.html">TikTok</a><a href="facebook.html">Facebook</a><a href="instagram.html">Instagram</a></p></footer>
 <script>
@@ -16,25 +17,30 @@ const n0 = x => x == null ? "—" : Math.round(x).toLocaleString();
 const pct = x => x == null ? "—" : (x * 100).toFixed(1) + "%";
 const sgn = x => x == null ? "—" : `<span class="${x > 0 ? "up" : x < 0 ? "down" : "muted"}">${x > 0 ? "+" : ""}${Math.round(x).toLocaleString()}</span>`;
 const short = r => r.title.replace(new RegExp(",\\s*" + r.region.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&") + "\\s+Region$"), "");
-const COLS = [["rank", "#"], ["title", "Video"], ["region", "Region"], ["likes", "YouTube likes"], ["likes_d", "Pace"],
+const parts = r => { const p = short(r).split(",").map(x => x.trim());
+  return {name: p[0], field: p[1] || "", country: p.slice(2).join(", ")}; };
+const TXT = new Set(["name", "field", "country", "region"]);
+const COLS = [["rank", "#"], ["name", "Name"], ["field", "Field"], ["country", "Country"], ["region", "Region"], ["likes", "YouTube likes"], ["likes_d", "Pace"],
   ["pace", "Likes/day"], ["lpv", "Likes/view"], ["views", "Views"]];
 let sortKey = "likes";
 function table() {
   const t = document.getElementById("t");
   if (!D) { t.innerHTML = "<tr><td>No YouTube data yet.</td></tr>"; return; }
   const cols = COLS.filter(([k]) => k !== "likes_d" || D.hasRecent);
-  const asc = sortKey === "rank";
+  const asc = sortKey === "rank" || TXT.has(sortKey);
   const rows = [...D.rows].sort((a, b) => sortKey === "region" ? a.region.localeCompare(b.region) || a.rank - b.rank
+    : TXT.has(sortKey) ? parts(a)[sortKey].localeCompare(parts(b)[sortKey]) || a.rank - b.rank
     : a[sortKey] == null ? 1 : b[sortKey] == null ? -1 : asc ? a[sortKey] - b[sortKey] : b[sortKey] - a[sortKey]);
-  let h = `<tr>${cols.map(([k, l]) => `<th class="sort" data-k="${k}">${l}${k === sortKey ? (asc ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
+  let h = `<tr>${cols.map(([k, l]) => `<th class="sort${TXT.has(k) ? " l" : ""}" data-k="${k}">${l}${k === sortKey ? (asc ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
   for (const r of rows) h += "<tr>" + cols.map(([k]) => {
-    if (k === "title") return `<td title="${esc(r.title)}"><a href="https://www.youtube.com/watch?v=${r.id}" target="_blank">${esc(short(r))}</a></td>`;
-    if (k === "region") return `<td><span class="tag">${esc(r.region)}</span></td>`;
+    if (k === "name") return `<td class="l" title="${esc(r.title)}"><a href="https://www.youtube.com/watch?v=${r.id}" target="_blank">${esc(parts(r).name)}</a></td>`;
+    if (k === "field" || k === "country") return `<td class="l">${esc(parts(r)[k])}</td>`;
+    if (k === "region") return `<td class="l"><span class="tag">${esc(r.region)}</span></td>`;
     return `<td>${k === "likes_d" ? sgn(r[k]) : k === "lpv" ? pct(r[k]) : n0(r[k])}</td>`;
   }).join("") + "</tr>";
   t.innerHTML = h;
   t.querySelectorAll("th.sort").forEach(th => th.onclick = () => {
-    if (th.dataset.k !== "title") { sortKey = th.dataset.k; table(); } });
+    sortKey = th.dataset.k; table(); });
 }
 table();
 </script></body></html>

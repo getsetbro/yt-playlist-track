@@ -302,6 +302,17 @@ def days_between(a, b):
     return max((b - a).total_seconds() / 86400, 0)
 
 
+def ts_html(iso):
+    """A UTC timestamp for the pages; local-time.js rewrites it in the viewer's time zone."""
+    return f'<time datetime="{html.escape(iso)}">{html.escape(iso)}</time>'
+
+
+def platform_sub(url, label, ts):
+    """Platform page subheader: source link · last update (shown in the viewer's local time)."""
+    return (f'<a href="{html.escape(url)}">{html.escape(label)}</a>'
+            + (f" · Last updated {ts_html(ts)}" if ts else " · not read yet"))
+
+
 def parse_ts(s):
     return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
@@ -451,6 +462,23 @@ def combined_snaps(snaps, latest_likes):
     return out
 
 
+def post_urls(snaps):
+    """{youtube_id: {platform: link to that entry's post}} for the dashboard's per-platform numbers.
+    YouTube from the video id; TikTok/Facebook/Instagram from post_url in manual/<platform>.csv."""
+    urls = {vid: {"youtube": f"https://www.youtube.com/watch?v={vid}"}
+            for vid, v in snaps[-1]["videos"].items() if parse_region(v["title"])}
+    for key in ("tiktok", *MANUAL):
+        path = MANUAL_DIR / f"{key}.csv"
+        if not path.exists():
+            continue
+        with path.open(newline="") as f:
+            for r in csv.DictReader(f):
+                u = (r.get("post_url") or "").strip()
+                if r.get("youtube_id") in urls and re.match(r"https?://", u):
+                    urls[r["youtube_id"]][key] = u
+    return urls
+
+
 def build_dashboard(snaps, focus=None):
     """index.html: the likes-race dashboard, ranked on total likes across YouTube, TikTok, Facebook and Instagram.
     Also builds the four single-platform pages, whose numbers it adds up."""
@@ -463,26 +491,20 @@ def build_dashboard(snaps, focus=None):
     latest = snaps[-1]
     now = parse_ts(latest["timestamp"])
     left = days_between(now, VOTE_END)
-    windows, skipped = {}, []
+    windows = {}
     for d in PACE_WINDOWS_DAYS:
-        windows[str(d)], skipped = window_metrics(snaps, d)
+        windows[str(d)], _ = window_metrics(snaps, d)
     videos = windows[str(DEFAULT_WINDOW_DAYS)]["videos"]
 
     if focus and not any(r["id"] == focus for r in videos):
         print(f"Warning: --focus {focus} not an entry in the playlist; defaulting to likes leader.")
         focus = None
-    have = {k: sum(r[k] is not None for r in videos) for k in PLATFORMS}
     data = {"windows": windows, "defaultWindow": str(DEFAULT_WINDOW_DAYS),
-            "focus": focus or videos[0]["id"],
+            "focus": focus or videos[0]["id"], "urls": post_urls(snaps),
             "daysLeft": left, "trendBand": TREND_BAND, "minSpan": MIN_SPAN_HOURS}
-    span_h = days_between(parse_ts(snaps[0]["timestamp"]), now) * 24
     sub = (f'<a href="https://www.youtube.com/playlist?list={PLAYLIST_ID}">2026 Popular Vote</a>'
-           f' · likes added up across all four platforms · snapshot {latest["timestamp"]}'
-           f' · <b>{left:.1f} days left</b> (ends Dec 9) · data so far: '
-           + ", ".join(f"{PLATFORM_NAMES[k]} {have[k]}/{len(videos)}" for k in PLATFORMS)
-           + (f" · snapshots cover {span_h:.1f} h" if len(snaps) > 1 else
-              " · run again later to get recent likes/day")
-           + (f' · excluded (no region in title): {html.escape("; ".join(skipped))}' if skipped else ""))
+           f' · likes added up across all four platforms · snapshot {ts_html(latest["timestamp"])}'
+           f' · <b>{left:.1f} days left</b>')
     page = TEMPLATE.replace("__NAV__", nav("all")).replace("__SUB__", sub).replace(
         "__DATA__", json.dumps(data).replace("</", "<\\/"))
     DASHBOARD.write_text(page)
@@ -511,9 +533,8 @@ def build_youtube(snaps):
     rows.sort(key=lambda r: -(r["likes"] or 0))
     for i, r in enumerate(rows):
         r["rank"] = i + 1
-    sub = (f'<a href="https://www.youtube.com/playlist?list={PLAYLIST_ID}">2026 Popular Vote playlist</a>'
-           f' · snapshot {latest["timestamp"]} · {len(rows)} entries'
-           + (f" · pace over last {gap * 24:.1f} h" if gap > 0 else " · likes/day = average since posted"))
+    sub = platform_sub(f"https://www.youtube.com/playlist?list={PLAYLIST_ID}", "2026 Popular Vote playlist on YouTube",
+                       latest["timestamp"])
     YOUTUBE_PAGE.write_text(YOUTUBE_TEMPLATE.replace("__NAV__", nav("youtube")).replace("__SUB__", sub).replace(
         "__DATA__", json.dumps({"rows": rows, "hasRecent": gap > 0}).replace("</", "<\\/")))
     print(f"YouTube page -> {YOUTUBE_PAGE}")
@@ -564,16 +585,9 @@ def build_tiktok(snaps):
     rows.sort(key=lambda r: -(r["likes"] or 0))
     for i, r in enumerate(rows):
         r["rank"] = i + 1
-    entries = sum(1 for v in snaps[-1]["videos"].values() if parse_region(v["title"]))
     found = {r["yt_id"]: r["id"] for r in rows if r["yt_id"]}
-    missing = sorted(v["title"].split(":")[0] for vid, v in by_id.values() if vid not in found)
     write_tiktok_links(by_id, found)
-    sub = (f'<a href="{TIKTOK_PLAYLIST_URL}">2026 Breakthrough Junior playlist on TikTok</a> · snapshot {latest["timestamp"]}'
-           f' · {len(rows)} of {entries} entries found'
-           + (f' · not found yet: {html.escape("; ".join(missing))}'
-              ' (paste their links into <code>manual/tiktok.csv</code>)' if missing else "")
-           + (f" · pace over last {gap * 24:.1f} h" if gap > 0 else " · likes/day = average since posted")
-           + " · read from TikTok's public web API (unofficial; may break if TikTok changes it; big counts are rounded, e.g. 19.0K)")
+    sub = platform_sub(TIKTOK_PLAYLIST_URL, "2026 Breakthrough Junior playlist on TikTok", latest["timestamp"])
     data = {"rows": rows, "hasRecent": gap > 0}
     TIKTOK_PAGE.write_text(TIKTOK_TEMPLATE.replace("__NAV__", nav("tiktok")).replace("__SUB__", sub).replace(
         "__DATA__", json.dumps(data).replace("</", "<\\/")))
@@ -634,15 +648,13 @@ def build_manual(snaps, key):
         likes = a["likes"] if a else int_or_none(r.get("likes"))
         rows.append({"id": vid, "title": v["title"].split(":")[0], "region": parse_region(v["title"]),
                      "likes": likes, "url": (r.get("post_url") or "").strip(),
-                     "updated": auto_snap["timestamp"][:16].replace("T", " ") + " UTC" if a
+                     "updated": auto_snap["timestamp"] if a
                      else (r.get("updated") or "").strip()})
     rows.sort(key=lambda r: (r["likes"] is None, -(r["likes"] or 0), r["title"]))
     for i, r in enumerate(rows):
         r["rank"] = i + 1
     filled = sum(r["likes"] is not None for r in rows)
-    how = "" if auto else (f" · entered by hand in <code>manual/{key}.csv</code>"
-                           f" ({p['name']} needs a login to read automatically)")
-    sub = f'<a href="{p["url"]}">{p["account"]}</a> · {filled} of {len(rows)} entries{how}'
+    sub = platform_sub(p["url"], p["account"], auto_snap["timestamp"] if auto_snap else None)
     data = {"rows": rows, "metric": p["metric"], "name": p["name"]}
     page = (MANUAL_TEMPLATE.replace("__NAV__", nav(key)).replace("__NAME__", p["name"])
             .replace("__SUB__", sub).replace("__DATA__", json.dumps(data).replace("</", "<\\/")))
@@ -663,6 +675,7 @@ TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <title>Popular Vote Tracker</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
 <link rel="stylesheet" href="styles.css">
+<script src="local-time.js"></script>
 </head><body class="dash">
 <header>
 <h1>Popular Vote tracker: all platforms</h1></header>
@@ -718,8 +731,10 @@ const trendHtml = v => {
 };
 // "Name, Field, Country, X Region: 2026 ..." -> "Name, Field, Country" (region has its own column/tab).
 const short = v => v.title.split(":")[0].replace(new RegExp(",\\s*" + v.region.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&") + "\\s+Region$"), "");
-const median = k => { const a = V.map(v => v[k]).filter(x => x != null).sort((x, y) => x - y);
-  return !a.length ? null : a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2; };
+const parts = r => { const p = short(r).split(",").map(x => x.trim());
+  return {name: p[0], field: p[1] || "", country: p.slice(2).join(", ")}; };
+const TXT = new Set(["name", "field", "country", "region"]);
+
 
 
 const tile = (k, v, s = "") => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
@@ -730,21 +745,19 @@ function summary() {
   const paces = V.map(pace).filter(x => x != null).sort((a, b) => a - b);
   document.getElementById("summary").innerHTML =
     `<h2><a href="https://www.youtube.com/watch?v=${f.id}" target="_blank">${esc(f.title)}</a></h2><div class="grid">` +
-    tile("Likes rank", `#${f.rank} of ${V.length}`, `${n0(f.likes)} likes · median ${n0(median("likes"))}`) +
+    tile("Likes rank", `#${f.rank} of ${V.length}`, `${n0(f.likes)} likes`) +
     tile("Likes/day", n0(p),
       (D.hasRecent ? `last ${D.gapHours} h` : "avg since voting opened") +
       (f.likes_d != null ? ` (${sgn(f.likes_d)})` : "")) +
-    tile("Pace rank", p == null ? "—" : `#${paceRank} of ${paces.length}`,
-      `by likes/day · median ${n0(paces.length % 2 ? paces[(paces.length - 1) / 2]
-        : (paces[paces.length / 2 - 1] + paces[paces.length / 2]) / 2)}/day`) +
+    tile("Pace rank", p == null ? "—" : `#${paceRank} of ${paces.length}`, "by likes/day") +
     tile("Momentum", trendHtml(f), f.trend == null ? `needs snapshots spanning ${D.paceWindow} h`
       : `recent ${n0(f.recent_pace)}/day vs ${D.longLabel} ${n0(f.long_pace)}/day`) +
     tile("By platform", n0(f.likes), Object.entries(PLAT).map(([k, [name, href]]) =>
       `<a href="${href}">${name}</a> ${f[k] == null ? "—" : n0(f[k])}`).join("<br>")) +
-    tile("YouTube likes per view", pct(f.lpv), `median ${pct(median("lpv"))} · ${n0(f.views)} views`) +
-    tile("TikTok likes per view", pct(f.tiktok_lpv), `median ${pct(median("tiktok_lpv"))} · ${n0(f.tiktok_views)} views`) +
+    tile("YouTube likes per view", pct(f.lpv), `${n0(f.views)} views`) +
+    tile("TikTok likes per view", pct(f.tiktok_lpv), `${n0(f.tiktok_views)} views`) +
     tile("Facebook reactions per view", pct(f.facebook_lpv),
-      `median ${pct(median("facebook_lpv"))} · ${n0(f.facebook_views)} views` + (f.facebook_lpv == null ? " · reactions hidden" : "")) +
+      `${n0(f.facebook_views)} views` + (f.facebook_lpv == null ? " · reactions hidden" : "")) +
     `</div>`;
 }
 
@@ -785,7 +798,7 @@ function bindRows(el) {
 }
 
 const COLS = [
-  ["rank", "#"], ["title", "Video"], ["region", "Region"], ["reg_rank", "Region #"], ["likes", "Total likes"], ["likes_d", "Pace"],
+  ["rank", "#"], ["name", "Name"], ["field", "Field"], ["country", "Country"], ["region", "Region"], ["reg_rank", "Region #"], ["likes", "Total likes"], ["likes_d", "Pace"],
   ["pace", "Likes/day"], ["trend", "Trend"],
   ["youtube", "YouTube"], ["tiktok", "TikTok"], ["facebook", "Facebook"], ["instagram", "Instagram"],
 ];
@@ -796,18 +809,25 @@ const val = (v, k) => k === "pace" ? pace(v) : v[k];
 function table() {
   // In a region view the Region column is redundant; Region # becomes the main rank.
   const cols = COLS.filter(([k]) => (k !== "likes_d" || D.hasRecent) && (k !== "trend" || D.hasTrend) && !(view && k === "region"));
-  const asc = k => k === "rank" || k === "reg_rank";
+  const asc = k => k === "rank" || k === "reg_rank" || TXT.has(k);
   const rows = [...V].filter(v => !view || v.region === view)
     .sort((a, b) => sortKey === "region" ? a.region.localeCompare(b.region) || a.reg_rank - b.reg_rank
+      : TXT.has(sortKey) ? parts(a)[sortKey].localeCompare(parts(b)[sortKey]) || a.rank - b.rank
       : k_cmp(a, b, sortKey, asc(sortKey)));
-  let h = `<tr>${cols.map(([k, l]) => `<th class="sort" data-k="${k}">${l}${k === sortKey ? (asc(k) ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
+  let h = `<tr>${cols.map(([k, l]) => `<th class="sort${TXT.has(k) ? " l" : ""}" data-k="${k}">${l}${k === sortKey ? (asc(k) ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
   for (const v of rows) {
     h += `<tr data-id="${v.id}"${v.id === focus ? ' class="focus"' : ""}>` + cols.map(([k]) => {
-      if (k === "title") return `<td title="${esc(v.title)}">${esc(short(v))}</td>`;
-      if (k === "region") return `<td style="text-align:left"><span class="tag" data-region="${esc(v.region)}" title="Open ${esc(v.region)} table">${esc(v.region)}</span></td>`;
+      if (k === "name") return `<td class="l" title="${esc(v.title)}">${esc(parts(v).name)}</td>`;
+      if (k === "field" || k === "country") return `<td class="l">${esc(parts(v)[k])}</td>`;
+      if (k === "region") return `<td class="l"><span class="tag" data-region="${esc(v.region)}" title="Open ${esc(v.region)} table">${esc(v.region)}</span></td>`;
       if (k === "trend") return `<td style="white-space:nowrap">${trendHtml(v)}</td>`;
       const x = val(v, k);
-      if (PLAT[k]) return `<td>${x == null ? '<span class="muted">—</span>' : `<a href="${PLAT[k][1]}">${n0(x)}</a>`}</td>`;
+      if (PLAT[k]) {  // number links to the entry's own post on that platform (platform page if no link yet)
+        const u = (D.urls[v.id] || {})[k];
+        return `<td>${x == null ? '<span class="muted">—</span>' : u
+          ? `<a href="${esc(u)}" target="_blank" title="Open on ${PLAT[k][0]}">${n0(x)}</a>`
+          : `<a href="${PLAT[k][1]}">${n0(x)}</a>`}</td>`;
+      }
       const txt = k === "likes_d" ? sgn(x) : k === "lpv" ? pct(x) : k === "reg_rank" ? `${x} / ${v.reg_size}` : n0(x);
       return `<td${k === "likes" ? ' class="total"' : ""}>${txt}</td>`;
     }).join("") + "</tr>";
@@ -815,7 +835,7 @@ function table() {
   const t = document.getElementById("all");
   t.innerHTML = h;
   t.querySelectorAll("th.sort").forEach(th => th.onclick = () => {
-    if (th.dataset.k !== "title") { sortKey = th.dataset.k; table(); } });
+    sortKey = th.dataset.k; table(); });
   t.querySelectorAll(".tag[data-region]").forEach(tag => tag.onclick = e => {
     e.stopPropagation(); showRegion(tag.dataset.region); });
   bindRows(t);
@@ -879,6 +899,7 @@ TIKTOK_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <title>Popular Vote Tracker: TikTok</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
 <link rel="stylesheet" href="styles.css">
+<script src="local-time.js"></script>
 </head><body class="list">
 <header>
 <h1>Popular Vote tracker: TikTok</h1>
@@ -892,25 +913,30 @@ const n0 = x => x == null ? "—" : Math.round(x).toLocaleString();
 const pct = x => x == null ? "—" : (x * 100).toFixed(1) + "%";
 const sgn = x => x == null ? "—" : `<span class="${x > 0 ? "up" : x < 0 ? "down" : "muted"}">${x > 0 ? "+" : ""}${Math.round(x).toLocaleString()}</span>`;
 const short = r => r.title.replace(new RegExp(",\\\\s*" + r.region.replace(/[.*+?^${}()|[\\]\\\\/]/g, "\\\\$&") + "\\\\s+Region$"), "");
-const COLS = [["rank", "#"], ["title", "Video"], ["region", "Region"], ["likes", "TikTok likes"], ["likes_d", "Pace"],
+const parts = r => { const p = short(r).split(",").map(x => x.trim());
+  return {name: p[0], field: p[1] || "", country: p.slice(2).join(", ")}; };
+const TXT = new Set(["name", "field", "country", "region"]);
+const COLS = [["rank", "#"], ["name", "Name"], ["field", "Field"], ["country", "Country"], ["region", "Region"], ["likes", "TikTok likes"], ["likes_d", "Pace"],
   ["pace", "Likes/day"], ["lpv", "Likes/view"], ["views", "Views"], ["shares", "Shares"]];
 let sortKey = "likes";
 function table() {
   const t = document.getElementById("t");
   if (!D) { t.innerHTML = "<tr><td>No TikTok data yet.</td></tr>"; return; }
   const cols = COLS.filter(([k]) => k !== "likes_d" || D.hasRecent);
-  const asc = sortKey === "rank";
+  const asc = sortKey === "rank" || TXT.has(sortKey);
   const rows = [...D.rows].sort((a, b) => sortKey === "region" ? a.region.localeCompare(b.region) || a.rank - b.rank
+    : TXT.has(sortKey) ? parts(a)[sortKey].localeCompare(parts(b)[sortKey]) || a.rank - b.rank
     : a[sortKey] == null ? 1 : b[sortKey] == null ? -1 : asc ? a[sortKey] - b[sortKey] : b[sortKey] - a[sortKey]);
-  let h = `<tr>${cols.map(([k, l]) => `<th class="sort" data-k="${k}">${l}${k === sortKey ? (asc ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
+  let h = `<tr>${cols.map(([k, l]) => `<th class="sort${TXT.has(k) ? " l" : ""}" data-k="${k}">${l}${k === sortKey ? (asc ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
   for (const r of rows) h += "<tr>" + cols.map(([k]) => {
-    if (k === "title") return `<td title="${esc(r.title)}"><a href="https://www.tiktok.com/@breakthroughprize/video/${r.id}" target="_blank">${esc(short(r))}</a></td>`;
-    if (k === "region") return `<td><span class="tag">${esc(r.region)}</span></td>`;
+    if (k === "name") return `<td class="l" title="${esc(r.title)}"><a href="https://www.tiktok.com/@breakthroughprize/video/${r.id}" target="_blank">${esc(parts(r).name)}</a></td>`;
+    if (k === "field" || k === "country") return `<td class="l">${esc(parts(r)[k])}</td>`;
+    if (k === "region") return `<td class="l"><span class="tag">${esc(r.region)}</span></td>`;
     return `<td>${k === "likes_d" ? sgn(r[k]) : k === "lpv" ? pct(r[k]) : n0(r[k])}</td>`;
   }).join("") + "</tr>";
   t.innerHTML = h;
   t.querySelectorAll("th.sort").forEach(th => th.onclick = () => {
-    if (th.dataset.k !== "title") { sortKey = th.dataset.k; table(); } });
+    sortKey = th.dataset.k; table(); });
 }
 table();
 </script></body></html>"""
@@ -932,6 +958,7 @@ MANUAL_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <title>Popular Vote Tracker: __NAME__</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/dark.min.css">
 <link rel="stylesheet" href="styles.css">
+<script src="local-time.js"></script>
 </head><body class="list">
 <header>
 <h1>Popular Vote tracker: __NAME__</h1>
@@ -943,27 +970,32 @@ const D = __DATA__;
 const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const n0 = x => x == null ? "—" : Math.round(x).toLocaleString();
 const short = r => r.title.replace(/,\\s*[^,]+\\s+Region$/, "");
-const COLS = [["rank", "#"], ["title", "Video"], ["region", "Region"], ["likes", D.metric],
+const parts = r => { const p = short(r).split(",").map(x => x.trim());
+  return {name: p[0], field: p[1] || "", country: p.slice(2).join(", ")}; };
+const TXT = new Set(["name", "field", "country", "region"]);
+const COLS = [["rank", "#"], ["name", "Name"], ["field", "Field"], ["country", "Country"], ["region", "Region"], ["likes", D.metric],
   ["updated", "Updated"]];
 let sortKey = "rank";
 function table() {
   const t = document.getElementById("t");
-  const asc = sortKey === "rank";
+  const asc = sortKey === "rank" || TXT.has(sortKey);
   const rows = [...D.rows].sort((a, b) => sortKey === "region" ? a.region.localeCompare(b.region) || a.rank - b.rank
+    : TXT.has(sortKey) ? parts(a)[sortKey].localeCompare(parts(b)[sortKey]) || a.rank - b.rank
     : sortKey === "updated" ? b.updated.localeCompare(a.updated) || a.rank - b.rank
     : a[sortKey] == null ? 1 : b[sortKey] == null ? -1 : asc ? a[sortKey] - b[sortKey] : b[sortKey] - a[sortKey]);
-  let h = `<tr>${COLS.map(([k, l]) => `<th class="sort" data-k="${k}">${l}${k === sortKey ? (asc ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
+  let h = `<tr>${COLS.map(([k, l]) => `<th class="sort${TXT.has(k) ? " l" : ""}" data-k="${k}">${l}${k === sortKey ? (asc ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
   for (const r of rows) h += "<tr>" + COLS.map(([k]) => {
-    if (k === "title") return `<td title="${esc(r.title)}">${/^https?:\\/\\//.test(r.url)
-      ? `<a href="${esc(r.url)}" target="_blank">${esc(short(r))}</a>` : esc(short(r))}</td>`;
-    if (k === "region") return `<td><span class="tag">${esc(r.region)}</span></td>`;
-    if (k === "updated") return `<td class="muted">${esc(r.updated) || "—"}</td>`;
+    if (k === "name") return `<td class="l" title="${esc(r.title)}">${/^https?:\\/\\//.test(r.url)
+      ? `<a href="${esc(r.url)}" target="_blank">${esc(parts(r).name)}</a>` : esc(parts(r).name)}</td>`;
+    if (k === "field" || k === "country") return `<td class="l">${esc(parts(r)[k])}</td>`;
+    if (k === "region") return `<td class="l"><span class="tag">${esc(r.region)}</span></td>`;
+    if (k === "updated") return `<td class="muted" title="${esc(r.updated)}">${esc(fmtTime(r.updated)) || "—"}</td>`;
     if (k === "rank") return `<td>${r.likes == null ? "—" : r.rank}</td>`;
     return `<td>${n0(r[k])}</td>`;
   }).join("") + "</tr>";
   t.innerHTML = h;
   t.querySelectorAll("th.sort").forEach(th => th.onclick = () => {
-    if (th.dataset.k !== "title") { sortKey = th.dataset.k; table(); } });
+    sortKey = th.dataset.k; table(); });
 }
 table();
 </script></body></html>"""

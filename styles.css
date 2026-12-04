@@ -20,8 +20,7 @@ footer.split .info{margin:0;font-size:.8rem;text-align:right;max-width:70%}
 .tablewrap th{position:sticky;top:0;z-index:1;background:var(--background-alt)}
 th,td{padding:.3rem .55rem;border-bottom:1px solid #2c3a4a;text-align:right;vertical-align:middle}
 th{color:var(--text-muted);font-size:.85rem}
-th:nth-child(2),td:nth-child(2){text-align:left}
-td:nth-child(2){white-space:nowrap}
+th.l,td.l{text-align:left;white-space:nowrap}  /* text columns: name, field, country, region */
 th.sort{cursor:pointer;user-select:none}
 th.sort:hover{color:var(--text-bright)}
 td.total{font-weight:700;color:var(--text-bright)}
@@ -30,15 +29,19 @@ td.total{font-weight:700;color:var(--text-bright)}
 .up{color:#4ade80}
 .down{color:#f87171}
 .muted{color:var(--text-muted)}
+time{background:none;color:inherit;padding:0}  /* water.css highlights <time>; ours is plain text */
 
 .tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:0}
 .tabs button{padding:.35rem .8rem;margin:0;font-size:.85rem;border:1px solid #2c3a4a;background:var(--background)}
 .tabs button.on{background:var(--selection);border-color:var(--selection);color:#fff}
 
-/* ---------- Single-table pages ---------- */
-body.list{padding:.8rem 1.5rem 1rem}
+/* ---------- Single-table pages ----------
+   Same frame as the dashboard: header, then the table scrolling in its box, footer pinned to the bottom. */
+body.list{padding:.8rem 1.5rem 0;height:100vh;box-sizing:border-box;display:flex;flex-direction:column}
+.list header{flex:none}
+.list .tablewrap{flex:1;min-height:0;margin-bottom:.8rem}
+.list footer{flex:none;margin:0}
 .list .tabs{margin:0 0 .6rem}
-.list th:nth-child(3),.list td:nth-child(3){text-align:left}
 .list tr:hover td{background:#26364a}
 
 /* ---------- YouTube dashboard ----------
