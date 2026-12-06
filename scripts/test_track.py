@@ -121,7 +121,76 @@ class MomentumTests(unittest.TestCase):
         self.assertAlmostEqual(data["videos"][0]["trend"], 100 / 75)
 
 
+class LikesGainsTests(unittest.TestCase):
+    def snapshot(self, timestamp, counts, **extra):
+        return {"timestamp": timestamp, "videos": {
+            key: {"likes": value} for key, value in counts.items()}, **extra}
+
+    def test_shared_interval_preserves_positive_negative_zero_and_missing(self):
+        snaps = [self.snapshot("2026-12-03T00:00:00Z", {"a": 10, "b": 20, "c": 5, "d": None}),
+                 self.snapshot("2026-12-03T23:06:00Z", {"a": 17, "b": 18, "c": 5, "d": 4, "e": 9})]
+        changes, label = track.likes_gains(snaps)
+        self.assertEqual(changes, {"a": 7, "b": -2, "c": 0, "d": None, "e": None})
+        self.assertIn("23.1 h", label)
+        self.assertIn('datetime="2026-12-03T00:00:00Z"', label)
+
+    def test_prefers_newest_baseline_at_least_24_hours_old(self):
+        snaps = [self.snapshot("2026-12-01T00:00:00Z", {"a": 5}),
+                 self.snapshot("2026-12-02T00:00:00Z", {"a": 10}),
+                 self.snapshot("2026-12-02T12:00:00Z", {"a": 15}),
+                 self.snapshot("2026-12-03T01:00:00Z", {"a": 20})]
+        changes, label = track.likes_gains(snaps)
+        self.assertEqual(changes["a"], 10)
+        self.assertIn("25.0 h", label)
+
+    def test_incomplete_all_platform_baselines_are_excluded(self):
+        snaps = [self.snapshot("2026-12-01T00:00:00Z", {"a": 1}, _complete=False),
+                 self.snapshot("2026-12-02T00:00:00Z", {"a": 10}),
+                 self.snapshot("2026-12-02T12:00:00Z", {"a": 15})]
+        changes, label = track.likes_gains(snaps)
+        self.assertEqual(changes["a"], 5)
+        self.assertIn("12.0 h", label)
+
+    def test_no_baseline_does_not_invent_growth(self):
+        self.assertEqual(track.likes_gains([])[0], {})
+        self.assertEqual(track.likes_gains([self.snapshot("2026-12-03T00:00:00Z", {"a": 10})])[0], {})
+
+    def test_platform_comparison_uses_actual_readings_not_failed_fetch(self):
+        snaps = [self.snapshot("2026-12-01T00:00:00Z", {}, facebook={"a": {"likes": 10}}),
+                 self.snapshot("2026-12-02T00:00:00Z", {}, facebook={"a": {"likes": 17}}),
+                 self.snapshot("2026-12-03T00:00:00Z", {})]
+        changes, label = track.likes_gains(snaps, "facebook")
+        self.assertEqual(changes, {"a": 7})
+        self.assertIn('datetime="2026-12-02T00:00:00Z"', label)
+
+
 class WebsiteLayoutTests(unittest.TestCase):
+    def test_last_updated_is_in_footer_not_platform_subheader(self):
+        timestamp = "2026-12-03T00:00:00Z"
+        self.assertNotIn("Last updated", track.platform_sub("https://example.com", "Source", timestamp))
+        self.assertIn(f'datetime="{timestamp}"', track.updated_html(timestamp))
+        self.assertEqual(track.updated_html(None), "Last updated: not read yet")
+        for template in (track.TEMPLATE, track.YOUTUBE_TEMPLATE, track.TIKTOK_TEMPLATE, track.REELS_TEMPLATE):
+            footer = template.split("<footer", 1)[1].split("</footer>", 1)[0]
+            self.assertIn("__UPDATED__", footer)
+            self.assertIn('class="split"', footer)
+
+    def test_mobile_tables_keep_horizontal_scroll_wrappers(self):
+        for template in (track.TEMPLATE, track.YOUTUBE_TEMPLATE, track.TIKTOK_TEMPLATE, track.REELS_TEMPLATE):
+            self.assertIn('class="tablewrap"', template)
+        css = (track.ROOT / "styles.css").read_text()
+        mobile = css.split("@media (max-width:900px)", 1)[1]
+        self.assertIn(".dash .tablewrap{flex:none;overflow-x:auto", mobile)
+        self.assertIn(".tablewrap table{width:max-content;min-width:100%}", mobile)
+        self.assertNotIn(".side,.dash .tablewrap{overflow:visible}", mobile)
+
+    def test_likes_gained_column_is_next_to_likes(self):
+        shared = (track.ROOT / "shared.js").read_text()
+        self.assertIn('["likes", "Total likes"], ["likes_gain", "Likes gained"]', track.JS)
+        self.assertIn('["likes_gain", "Likes gained"], ["views", "Total views"]', shared)
+        self.assertIn('k === "likes_gain"', shared)
+        self.assertIn('k === "likes_gain"', track.JS)
+
     def test_pace_trend_and_momentum_are_not_displayed(self):
         shared = (track.ROOT / "shared.js").read_text()
         for label in ('["likes_d", "Pace"]', '["trend", "Trend"]'):

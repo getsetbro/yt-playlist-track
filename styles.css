@@ -11,11 +11,12 @@ footer{margin:.8rem 0 0;padding:.6rem 0 .8rem;border-top:1px solid #2c3a4a}
 footer.split{display:flex;align-items:flex-start;justify-content:space-between;gap:1.5rem}
 footer.split .nav{flex:none;white-space:nowrap}
 footer.split .info{margin:0;font-size:.8rem;text-align:right;max-width:70%}
+footer.split .updated{display:block;text-align:right}
 .nav{margin:0!important;font-size:.9rem}
 .nav a{margin-right:1rem}
 .nav a.on{color:var(--text-bright);font-weight:700;text-decoration:none}
 
-.tablewrap{overflow:auto;border:1px solid #2c3a4a;border-radius:10px}
+.tablewrap{overflow-x:auto;overflow-y:auto;min-width:0;max-width:100%;border:1px solid #2c3a4a;border-radius:10px}
 .tablewrap table{margin:0;table-layout:auto}
 .tablewrap th{position:sticky;top:0;z-index:1;background:var(--background-alt)}
 th,td{padding:.3rem .55rem;border-bottom:1px solid #2c3a4a;text-align:right;vertical-align:middle}
@@ -56,7 +57,7 @@ body.dash{padding:.8rem 1.5rem 0;height:100vh;box-sizing:border-box;display:flex
 .gutter:hover::before,.gutter:focus-visible::before,.gutter.drag::before{background:var(--links);width:4px;margin-left:-2px}
 body.dragging{cursor:col-resize;user-select:none}
 .side{overflow-y:auto;padding:.6rem .4rem 1rem 0}
-.main{display:flex;flex-direction:column;min-height:0}
+.main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .dash .tablewrap{flex:1;min-height:0;margin-bottom:.8rem}
 .dash th[data-k="region"]{text-align:left}
 .dash tr[data-id]{cursor:pointer}
@@ -84,6 +85,14 @@ body.dragging{cursor:col-resize;user-select:none}
 @media (max-width:900px){
   body.dash{height:auto}
   .layout{display:block}
-  .side,.dash .tablewrap{overflow:visible}
+  .side{overflow:visible}
+  .dash .tablewrap{flex:none;overflow-x:auto;overflow-y:auto}
+  .tablewrap table{width:max-content;min-width:100%}
+  .tablewrap th,.tablewrap td{white-space:nowrap}
+  footer.split{flex-direction:column;gap:.6rem}
+  footer.split .nav{white-space:normal}
+  footer.split .info{max-width:100%;text-align:left}
+  footer.split .updated{text-align:right}
+  footer.split p.updated{margin-left:auto}
   .gutter{display:none}
 }

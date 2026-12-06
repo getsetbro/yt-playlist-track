@@ -20,7 +20,7 @@ function renderPlatformTable(data, platform) {
   const columns = [
     ["rank", "#"], ["name", "Name"], ["field", "Field"], ["country", "Country"],
     ["region", "Region"], ["likes", reels ? data.metric : `${name} likes`],
-    ["views", "Total views"],
+    ["likes_gain", "Likes gained"], ["views", "Total views"],
     ...(reels ? [["updated", "Updated"]] : platform === "tiktok" ? [["shares", "Shares"]] : []),
   ];
   let sortKey = reels ? "rank" : "likes";
@@ -37,7 +37,7 @@ function renderPlatformTable(data, platform) {
     if (k === "region") return `<td class="l"><span class="tag">${esc(r.region)}</span></td>`;
     if (k === "updated") return `<td class="muted" title="${esc(r.updated)}">${esc(fmtTime(r.updated)) || "—"}</td>`;
     if (reels && k === "rank") return `<td>${r.likes == null ? "—" : r.rank}</td>`;
-    return `<td>${k === "likes_d" ? sgn(r[k]) : k === "lpv" ? pct(r[k]) : n0(r[k])}</td>`;
+    return `<td>${k === "likes_gain" || k === "likes_d" ? sgn(r[k]) : k === "lpv" ? pct(r[k]) : n0(r[k])}</td>`;
   };
   function table() {
     const t = document.getElementById("t");

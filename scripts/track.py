@@ -316,9 +316,13 @@ def ts_html(iso):
 
 
 def platform_sub(url, label, ts):
-    """Platform page subheader: source link · last update (shown in the viewer's local time)."""
-    return (f'<a href="{html.escape(url)}">{html.escape(label)}</a>'
-            + (f" · Last updated {ts_html(ts)}" if ts else " · not read yet"))
+    """Platform page subheader: source link; update time is shown in the footer."""
+    return f'<a href="{html.escape(url)}">{html.escape(label)}</a>'
+
+
+def updated_html(ts):
+    """Footer timestamp, converted to the viewer's local time by local-time.js."""
+    return f"Last updated {ts_html(ts)}" if ts else "Last updated: not read yet"
 
 
 def parse_ts(s):
@@ -348,6 +352,28 @@ def pick_baseline(snaps, hours, fallback=True):
     now = parse_ts(snaps[-1]["timestamp"])
     older = [s for s in snaps[:-1] if days_between(parse_ts(s["timestamp"]), now) * 24 >= hours]
     return older[-1] if older else (snaps[0] if fallback else None)
+
+
+def likes_gains(snaps, platform=None):
+    """Net changes over one shared ~24-hour interval; unknown counts stay unknown."""
+    available = [s for s in snaps if s.get(platform)] if platform else [
+        s for s in snaps if s.get("_complete", True)]
+    if not available:
+        return {}, " · likes gained: no comparison available"
+    latest = available[-1]
+    baseline = pick_baseline(available, 24)
+    if baseline is None:
+        return {}, " · likes gained: needs an earlier snapshot"
+    key = platform or "videos"
+    changes = {}
+    for vid, row in latest[key].items():
+        current = row.get("likes")
+        old = (baseline[key].get(vid) or {}).get("likes")
+        changes[vid] = current - old if current is not None and old is not None else None
+    hours = days_between(parse_ts(baseline["timestamp"]), parse_ts(latest["timestamp"])) * 24
+    label = (f' · likes gained: {ts_html(baseline["timestamp"])}'
+             f' → {ts_html(latest["timestamp"])} ({hours:.1f} h)')
+    return changes, label
 
 
 def pace_since(v, base, now):
@@ -499,11 +525,14 @@ def build_dashboard(snaps, focus=None):
         likes[key] = build_reels(snaps, key)
     snaps = combined_snaps(snaps, likes)
     latest = snaps[-1]
+    gains, _ = likes_gains(snaps)
     now = parse_ts(latest["timestamp"])
     left = days_between(now, VOTE_END)
     windows = {}
     for d in PACE_WINDOWS_DAYS:
         windows[str(d)], _ = window_metrics(snaps, d)
+        for row in windows[str(d)]["videos"]:
+            row["likes_gain"] = gains.get(row["id"])
     videos = windows[str(DEFAULT_WINDOW_DAYS)]["videos"]
 
     if focus and not any(r["id"] == focus for r in videos):
@@ -513,9 +542,10 @@ def build_dashboard(snaps, focus=None):
             "focus": focus or videos[0]["id"], "urls": post_urls(snaps),
             "daysLeft": left, "trendBand": TREND_BAND, "minSpan": MIN_SPAN_HOURS}
     sub = (f'<a href="https://www.youtube.com/playlist?list={PLAYLIST_ID}">2026 Popular Vote</a>'
-           f' · likes added up across all four platforms · snapshot {ts_html(latest["timestamp"])}'
+           f' · likes added up across all four platforms'
            f' · <b>{left:.1f} days left</b>')
     page = TEMPLATE.replace("__NAV__", nav("all")).replace("__SUB__", sub).replace(
+        "__UPDATED__", updated_html(latest["timestamp"])).replace(
         "__DATA__", json.dumps(data).replace("</", "<\\/"))
     write_page(DASHBOARD, page)
     print(f"Dashboard -> {DASHBOARD}")
@@ -524,6 +554,7 @@ def build_dashboard(snaps, focus=None):
 def build_youtube(snaps):
     """youtube/index.html: one sortable table of YouTube stats, like the other platform pages."""
     latest, now = snaps[-1], parse_ts(snaps[-1]["timestamp"])
+    gains, _ = likes_gains(snaps)
     prev = pick_baseline(snaps, DEFAULT_WINDOW_DAYS * 24, fallback=False)  # full day, else average since posted
     gap = days_between(parse_ts(prev["timestamp"]), now) if prev else 0
     rows = []
@@ -536,7 +567,8 @@ def build_youtube(snaps):
         start = max(VOTE_START, parse_ts(v["published"])) if v.get("published") else VOTE_START
         elapsed = days_between(start, now)
         rows.append({"id": vid, "title": v["title"].split(":")[0], "region": region,
-                     "likes": v["likes"], "views": v["views"], "comments": v.get("comments"), "likes_d": d,
+                     "likes": v["likes"], "likes_gain": gains.get(vid),
+                     "views": v["views"], "comments": v.get("comments"), "likes_d": d,
                      "pace": d / gap if d is not None else
                      (v["likes"] / elapsed if v["likes"] is not None and elapsed > 0 else None),
                      "lpv": v["likes"] / v["views"] if v["likes"] is not None and v["views"] else None})
@@ -546,6 +578,7 @@ def build_youtube(snaps):
     sub = platform_sub(f"https://www.youtube.com/playlist?list={PLAYLIST_ID}", "2026 Popular Vote playlist on YouTube",
                        latest["timestamp"])
     write_page(YOUTUBE_PAGE, YOUTUBE_TEMPLATE.replace("__NAV__", nav("youtube")).replace("__SUB__", sub).replace(
+        "__UPDATED__", updated_html(latest["timestamp"])).replace(
         "__DATA__", json.dumps({"rows": rows, "hasRecent": gap > 0}).replace("</", "<\\/")))
     print(f"YouTube page -> {YOUTUBE_PAGE}")
     return {r["id"]: r["likes"] for r in rows if r["likes"] is not None}
@@ -565,10 +598,11 @@ def build_tiktok(snaps):
     tsnaps = [s for s in snaps if s.get("tiktok")]
     if not tsnaps:
         write_page(TIKTOK_PAGE, TIKTOK_TEMPLATE.replace("__NAV__", nav("tiktok")).replace("__SUB__", "No TikTok data yet - install yt-dlp and run "
-                                                        "<code>python3 scripts/track.py</code>.").replace("__DATA__", "null"))
+                                                        "<code>python3 scripts/track.py</code>.").replace("__UPDATED__", updated_html(None)).replace("__DATA__", "null"))
         print(f"TikTok page (no data yet) -> {TIKTOK_PAGE}")
         return {}
     latest, now = tsnaps[-1], parse_ts(tsnaps[-1]["timestamp"])
+    gains, _ = likes_gains(snaps, "tiktok")
     prev = pick_baseline(tsnaps, DEFAULT_WINDOW_DAYS * 24, fallback=False)  # full day, else average since posted
     gap = days_between(parse_ts(prev["timestamp"]), now) if prev else 0
     yt = {entry_key(v["title"]): (vid, v) for vid, v in snaps[-1]["videos"].items() if parse_region(v["title"])}
@@ -586,7 +620,7 @@ def build_tiktok(snaps):
         elapsed = (now.timestamp() - start) / 86400
         rows.append({
             "id": tid, "title": title, "region": region,
-            "likes": t["likes"], "views": t["views"], "comments": t["comments"], "shares": t["shares"],
+            "likes": t["likes"], "likes_gain": gains.get(tid), "views": t["views"], "comments": t["comments"], "shares": t["shares"],
             "likes_d": d, "pace": d / gap if d is not None else
             (t["likes"] / elapsed if t["likes"] is not None and elapsed > 0 else None),
             "lpv": t["likes"] / t["views"] if t["likes"] is not None and t["views"] else None,
@@ -600,6 +634,7 @@ def build_tiktok(snaps):
     sub = platform_sub(TIKTOK_PLAYLIST_URL, "2026 Breakthrough Junior playlist on TikTok", latest["timestamp"])
     data = {"rows": rows, "hasRecent": gap > 0}
     write_page(TIKTOK_PAGE, TIKTOK_TEMPLATE.replace("__NAV__", nav("tiktok")).replace("__SUB__", sub).replace(
+        "__UPDATED__", updated_html(latest["timestamp"])).replace(
         "__DATA__", json.dumps(data).replace("</", "<\\/")))
     print(f"TikTok page -> {TIKTOK_PAGE}")
     return {r["yt_id"]: r["likes"] for r in rows if r["yt_id"]}
@@ -625,12 +660,13 @@ def build_reels(snaps, key):
     links = load_post_links()
     auto_snap = next((s for s in reversed(snaps) if s.get(key)), None)
     auto = auto_snap[key] if auto_snap else {}
+    gains, _ = likes_gains(snaps, key)
     rows = []
     for vid, v in yt.items():
         a = auto.get(vid)
         likes = a.get("likes") if a else None
         rows.append({"id": vid, "title": v["title"].split(":")[0], "region": parse_region(v["title"]),
-                     "likes": likes, "views": a.get("views") if a else None,
+                     "likes": likes, "likes_gain": gains.get(vid), "views": a.get("views") if a else None,
                      "url": (links.get(vid, {}).get(key) or "").strip(),
                      "updated": auto_snap["timestamp"] if a else ""})
     rows.sort(key=lambda r: (r["likes"] is None, -(r["likes"] or 0), r["title"]))
@@ -640,7 +676,8 @@ def build_reels(snaps, key):
     sub = platform_sub(p["url"], p["account"], auto_snap["timestamp"] if auto_snap else None)
     data = {"rows": rows, "metric": p["metric"], "name": p["name"]}
     page = (REELS_TEMPLATE.replace("__NAV__", nav(key)).replace("__NAME__", p["name"]).replace("__PLATFORM__", key)
-            .replace("__SUB__", sub).replace("__DATA__", json.dumps(data).replace("</", "<\\/")))
+            .replace("__SUB__", sub).replace("__UPDATED__", updated_html(auto_snap["timestamp"] if auto_snap else None))
+            .replace("__DATA__", json.dumps(data).replace("</", "<\\/")))
     path = ROOT / key / "index.html"
     write_page(path, page)
     print(f"{p['name']} page ({filled}/{len(rows)} filled) -> {path}")
@@ -684,7 +721,7 @@ TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <div class="panel" id="summary"></div>
 </aside>
 </div>
-<footer class="split">__NAV__<p class="muted info">__SUB__</p></footer>
+<footer class="split">__NAV__<p class="muted info">__SUB__<span class="updated">__UPDATED__</span></p></footer>
 <script>
 __JS__
 </script></body></html>"""
@@ -765,7 +802,7 @@ function bindRows(el) {
 }
 
 const COLS = [
-  ["rank", "#"], ["name", "Name"], ["field", "Field"], ["country", "Country"], ["region", "Region"], ["likes", "Total likes"], ["total_views", "Total views"],
+  ["rank", "#"], ["name", "Name"], ["field", "Field"], ["country", "Country"], ["region", "Region"], ["likes", "Total likes"], ["likes_gain", "Likes gained"], ["total_views", "Total views"],
   ["youtube", "YouTube"], ["tiktok", "TikTok"], ["facebook", "Facebook"], ["instagram", "Instagram"],
 ];
 const PLAT = {youtube: ["YouTube", "youtube/"], tiktok: ["TikTok", "tiktok/"],
@@ -794,7 +831,7 @@ function table() {
           ? `<a href="${esc(u)}" target="_blank" title="Open on ${PLAT[k][0]}">${n0(x)}</a>`
           : `<a href="${PLAT[k][1]}">${n0(x)}</a>`}</td>`;
       }
-      const txt = k === "likes_d" ? sgn(x) : k === "lpv" ? pct(x) : n0(x);
+      const txt = k === "likes_gain" || k === "likes_d" ? sgn(x) : k === "lpv" ? pct(x) : n0(x);
       return `<td${k === "likes" || k === "total_views" ? ' class="total"' : ""}>${txt}</td>`;
     }).join("") + "</tr>";
   }
@@ -873,7 +910,7 @@ TIKTOK_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <h1>Popular Vote tracker: TikTok</h1>
 <p class="muted">__SUB__</p></header>
 <div class="tablewrap"><table id="t"></table></div>
-<footer>__NAV__</footer>
+<footer class="split">__NAV__<p class="muted info updated">__UPDATED__</p></footer>
 <script>
 const D = __DATA__;
 renderPlatformTable(D, "tiktok");
@@ -901,7 +938,7 @@ REELS_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <h1>Popular Vote tracker: __NAME__</h1>
 <p class="muted">__SUB__</p></header>
 <div class="tablewrap"><table id="t"></table></div>
-<footer>__NAV__</footer>
+<footer class="split">__NAV__<p class="muted info updated">__UPDATED__</p></footer>
 <script>
 const D = __DATA__;
 renderPlatformTable(D, "__PLATFORM__");
